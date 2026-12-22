@@ -561,33 +561,33 @@
         let baseAlpha = null;
         function applyOrientationAngles(alpha, beta, gamma, isRadians = false) {
             if (alpha === null || beta === null || gamma === null) return;
-            if (typeof alpha === 'undefined' || typeof beta === 'undefined' || typeof gamma === 'undefined') return;
-
-            // Telegram.WebApp.DeviceOrientation отдаёт углы в РАДИАНАХ, браузер — в ГРАДУСАХ
-            const toRad = isRadians ? 1 : (Math.PI / 180);
+            // Вспомогательная проверка: если Telegram шлёт углы, но они в градусах (больше 2*PI), авто-конвертируем
+            let a = (alpha - baseAlpha);
+            let b = beta;
+            let g = gamma;
+            const looksLikeDegrees = Math.abs(beta) > 6.5 || Math.abs(gamma) > 6.5 || Math.abs(alpha) > 6.5;
+            const toRad = (isRadians && !looksLikeDegrees) ? 1 : (Math.PI / 180);
 
             if (debugGyro) {
                 debugGyro.classList.remove('hidden');
-                const unit = isRadians ? 'rad' : 'deg';
+                const unit = toRad === 1 ? 'rad' : 'deg';
                 debugGyro.textContent = `${gyroSource} (${unit}) | a:${alpha.toFixed(2)} b:${beta.toFixed(2)} g:${gamma.toFixed(2)}`;
             }
 
-            if (baseAlpha === null) baseAlpha = alpha;
-
-            const orientDeg = (window.screen.orientation && typeof window.screen.orientation.angle === 'number')
+            const orientDeg = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
                 ? window.screen.orientation.angle
-                : (typeof window.orientation === 'number' ? window.orientation : 0);
+                : (typeof window.orientation === 'number' ? window.orientation : (window.innerWidth > window.innerHeight ? 90 : 0));
 
-            const a = (alpha - baseAlpha) * toRad;
-            const b = beta * toRad;
-            const g = gamma * toRad;
+            a = a * toRad;
+            b = b * toRad;
+            g = g * toRad;
             const orient = orientDeg * (Math.PI / 180);
 
             // Собираем кватернион камеры точно как в WebVR / Cardboard
             _euler.set(b, a, -g, 'YXZ');
             targetQuaternion.setFromEuler(_euler);
             targetQuaternion.multiply(_q1); // поправка: камера смотрит в заднюю стенку телефона
-            targetQuaternion.multiply(_q0.setFromAxisAngle(_zee, -orient)); // поправка на поворот экрана (горизонтальный/вертикальный)
+            targetQuaternion.multiply(_q0.setFromAxisAngle(_zee, -orient)); // поправка на поворот экрана
             hasGyroQuaternion = true;
         }
 
@@ -900,6 +900,7 @@
             } else {
                 camera.rotation.set(pitch, yaw, roll, 'YXZ');
             }
+            camera.updateMatrixWorld(true);
 
             // Обновляем прицел и физику
             updateGaze(dt);
