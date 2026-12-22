@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+.<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
@@ -188,6 +188,11 @@
         </div>
     </div>
 
+    <!-- Мини-отладка датчиков (для проверки гироскопа на iPhone) -->
+    <div id="debug-gyro" class="fixed top-16 left-3 z-30 glass-panel rounded-xl px-2.5 py-1 text-[10px] font-mono text-cyan-200/90 pointer-events-none hidden">
+        gyro: ожидание...
+    </div>
+
     <!-- Нижняя панель управления -->
     <div class="fixed bottom-4 left-3 right-3 z-30 flex flex-wrap items-center justify-center gap-2 pointer-events-none">
         <button id="btn-mode" class="neon-btn pointer-events-auto glass-panel rounded-2xl px-4 py-3 text-sm font-bold text-white flex items-center gap-2 hover:border-cyan-400/60">
@@ -214,11 +219,12 @@
             try {
                 tg.ready();
                 tg.expand();
-                if (typeof tg.disableVerticalSwipes === 'function') {
+                const hasVersionCheck = typeof tg.isVersionAtLeast === 'function';
+                if (hasVersionCheck && tg.isVersionAtLeast('7.7') && typeof tg.disableVerticalSwipes === 'function') {
                     tg.disableVerticalSwipes();
                 }
                 // Нативный полный экран (Telegram Bot API 8.0+)
-                if (typeof tg.requestFullscreen === 'function') {
+                if (hasVersionCheck && tg.isVersionAtLeast('8.0') && typeof tg.requestFullscreen === 'function') {
                     tg.requestFullscreen();
                 }
             } catch (e) {
@@ -284,6 +290,7 @@
         const btnGyro = document.getElementById('btn-gyro');
         const gyroLabel = document.getElementById('gyro-label');
         const btnReset = document.getElementById('btn-reset');
+        const debugGyro = document.getElementById('debug-gyro');
 
         // --- 3. Стереоэффект (две камеры с небольшим смещением для Cardboard VR) ---
         let stereoCamera = null;
@@ -606,17 +613,29 @@
 
         // Обработчик стандартных углов DeviceOrientation (альфа, бета, гамма)
         let baseAlpha = null;
-        function applyOrientationAngles(alpha, beta, gamma) {
+        function applyOrientationAngles(alpha, beta, gamma, isRadians = false) {
             if (alpha === null || beta === null || gamma === null) return;
-            // При первом чтении запоминаем начальное направление взгляда
+            if (typeof alpha === 'undefined' || typeof beta === 'undefined' || typeof gamma === 'undefined') return;
+
+            // Telegram.WebApp.DeviceOrientation отдаёт углы в РАДИАНАХ, браузер — в ГРАДУСАХ
+            const toRad = isRadians ? 1 : (Math.PI / 180);
+
+            // Показываем живые значения для диагностики на iPhone
+            if (debugGyro) {
+                debugGyro.classList.remove('hidden');
+                const unit = isRadians ? 'rad' : 'deg';
+                debugGyro.textContent = `${gyroSource} (${unit}) | a:${alpha.toFixed(2)} b:${beta.toFixed(2)} g:${gamma.toFixed(2)}`;
+            }
+
             if (baseAlpha === null) baseAlpha = alpha;
 
-            const degToRad = Math.PI / 180;
-            const orient = (window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+            const orient = (window.screen.orientation && typeof window.screen.orientation.angle === 'number')
+                ? window.screen.orientation.angle
+                : (typeof window.orientation === 'number' ? window.orientation : 0);
 
-            let a = (alpha - baseAlpha) * degToRad;
-            let b = beta * degToRad;
-            let g = gamma * degToRad;
+            let a = (alpha - baseAlpha) * toRad;
+            let b = beta * toRad;
+            let g = gamma * toRad;
 
             if (orient === 90) {
                 // Горизонтальный режим (телефон повёрнут влево для VR-шлема)
@@ -638,7 +657,7 @@
 
         function onBrowserDeviceOrientation(e) {
             if (!isGyroEnabled || gyroSource !== 'browser') return;
-            applyOrientationAngles(e.alpha, e.beta, e.gamma);
+            applyOrientationAngles(e.alpha, e.beta, e.gamma, false);
         }
 
         function toggleGyroscope() {
@@ -657,8 +676,14 @@
                             gyroSource = 'telegram';
                             updateGyroUI(true);
                             setToast('Гироскоп Telegram активен!');
+                            // Если через 1 сек Telegram шлёт нули — переключаемся на браузерный датчик
+                            setTimeout(() => {
+                                if (gyroSource === 'telegram' && tg.DeviceOrientation.alpha === null) {
+                                    stopGyroscope();
+                                    requestBrowserGyro();
+                                }
+                            }, 1000);
                         } else {
-                            // Если Telegram не запустил, пробуем браузерный API
                             requestBrowserGyro();
                         }
                     });
@@ -926,10 +951,10 @@
             const dt = Math.min(clock.getDelta(), 0.05);
             const elapsed = clock.elapsedTime;
 
-            // Обновляем углы из Telegram DeviceOrientation, если активно
+            // Обновляем углы из Telegram DeviceOrientation, если активно (Telegram отдаёт РАДИАНЫ!)
             if (isGyroEnabled && gyroSource === 'telegram' && tg && tg.DeviceOrientation && tg.DeviceOrientation.isStarted) {
                 const { alpha, beta, gamma } = tg.DeviceOrientation;
-                applyOrientationAngles(alpha, beta, gamma);
+                applyOrientationAngles(alpha, beta, gamma, true);
             }
 
             // Применяем поворот головы к камере
