@@ -124,37 +124,24 @@
         }
     </style>
 </head>
-<body>
-    <!-- Оверлей с просьбой повернуть iPhone горизонтально в VR-режиме -->
+<body class="vr-active">
+    <!-- Оверлей с просьбой повернуть iPhone горизонтально -->
     <div id="rotate-overlay">
         <div class="text-6xl mb-4 animate-bounce">🔄📱</div>
         <h2 class="text-xl font-bold text-white mb-2">Поверни iPhone горизонтально</h2>
-        <p class="text-sm text-sky-200/80 max-w-xs mb-6">
+        <p class="text-sm text-sky-200/80 max-w-xs">
             Для VR-шлема экран должен быть в альбомной ориентации (на весь экран).
         </p>
-        <button id="btn-exit-vr-from-overlay" class="glass-panel rounded-2xl px-5 py-2.5 text-sm font-bold text-white">
-            Вернуться в Моно
-        </button>
     </div>
 
     <!-- Контейнер для 3D-сцены -->
     <div id="canvas-container"></div>
 
     <!-- Вертикальная линия-разделитель для VR-режима -->
-    <div id="vr-divider" class="hidden"></div>
-
-    <!-- Прицел для Моно-режима -->
-    <div id="reticle-mono" class="reticle-wrapper reticle-mono">
-        <svg class="reticle-svg" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3" />
-            <circle class="gaze-progress" cx="22" cy="22" r="16" fill="none" stroke="#22d3ee" stroke-width="3.5"
-                    stroke-linecap="round" stroke-dasharray="100.53" stroke-dashoffset="100.53" />
-        </svg>
-        <div class="reticle-dot"></div>
-    </div>
+    <div id="vr-divider"></div>
 
     <!-- Прицелы для VR-режима (левый и правый глаз) -->
-    <div id="reticle-left" class="reticle-wrapper reticle-left hidden">
+    <div id="reticle-left" class="reticle-wrapper reticle-left">
         <svg class="reticle-svg" viewBox="0 0 44 44">
             <circle cx="22" cy="22" r="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3" />
             <circle class="gaze-progress" cx="22" cy="22" r="16" fill="none" stroke="#22d3ee" stroke-width="3.5"
@@ -162,7 +149,7 @@
         </svg>
         <div class="reticle-dot"></div>
     </div>
-    <div id="reticle-right" class="reticle-wrapper reticle-right hidden">
+    <div id="reticle-right" class="reticle-wrapper reticle-right">
         <svg class="reticle-svg" viewBox="0 0 44 44">
             <circle cx="22" cy="22" r="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3" />
             <circle class="gaze-progress" cx="22" cy="22" r="16" fill="none" stroke="#22d3ee" stroke-width="3.5"
@@ -198,11 +185,6 @@
 
     <!-- Нижняя панель управления -->
     <div class="fixed bottom-4 left-3 right-3 z-30 flex flex-wrap items-center justify-center gap-2 pointer-events-none">
-        <button id="btn-mode" class="neon-btn pointer-events-auto glass-panel rounded-2xl px-4 py-3 text-sm font-bold text-white flex items-center gap-2 hover:border-cyan-400/60">
-            <span id="mode-icon">📱</span>
-            <span id="mode-label">Режим: Моно</span>
-        </button>
-
         <button id="btn-gyro" class="neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-400 shadow-lg shadow-cyan-500/30 flex items-center gap-2">
             <span id="gyro-icon">🧭</span>
             <span id="gyro-label">Включить гироскоп</span>
@@ -240,7 +222,6 @@
 
         // --- 2. Глобальные переменные игры ---
         let scene, camera, renderer;
-        let isVRMode = false;
         let isGyroEnabled = false;
         let gyroSource = null; // 'telegram' | 'browser' | null
 
@@ -279,24 +260,23 @@
 
         // Ссылки на DOM-элементы
         const container = document.getElementById('canvas-container');
-        const vrDivider = document.getElementById('vr-divider');
-        const reticleMono = document.getElementById('reticle-mono');
         const reticleLeft = document.getElementById('reticle-left');
         const reticleRight = document.getElementById('reticle-right');
         const progressCircles = document.querySelectorAll('.gaze-progress');
         const scoreDisplay = document.getElementById('score-display');
         const holdingStatus = document.getElementById('holding-status');
         const statusToast = document.getElementById('status-toast');
-        const btnMode = document.getElementById('btn-mode');
-        const modeLabel = document.getElementById('mode-label');
-        const modeIcon = document.getElementById('mode-icon');
         const btnGyro = document.getElementById('btn-gyro');
         const gyroLabel = document.getElementById('gyro-label');
         const btnReset = document.getElementById('btn-reset');
         const debugGyro = document.getElementById('debug-gyro');
 
         // --- 3. Стереоэффект (две камеры с небольшим смещением для Cardboard VR) ---
-        let stereoCamera = null;
+        let eyeCameraL = null;
+        let eyeCameraR = null;
+        const EYE_HALF_SEP = 0.032; // половина межзрачкового расстояния (6.4 см / 2)
+        const _eyeOffsetL = new THREE.Vector3();
+        const _eyeOffsetR = new THREE.Vector3();
 
         function initScene() {
             scene = new THREE.Scene();
@@ -307,9 +287,9 @@
             camera.position.set(0, 1.65, 0); // высота глаз игрока
             camera.rotation.order = 'YXZ';
 
-            stereoCamera = new THREE.StereoCamera();
-            stereoCamera.aspect = 0.5;
-            stereoCamera.eyeSep = 0.064; // межзрачковое расстояние (6.4 см)
+            // Две независимые камеры для левого и правого глаза (без багов StereoCamera)
+            eyeCameraL = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
+            eyeCameraR = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
 
             // Безопасная инициализация WebGLRenderer с откатом (fallback)
             try {
@@ -550,17 +530,6 @@
             window.addEventListener('pointerup', () => { isDragging = false; });
             window.addEventListener('pointercancel', () => { isDragging = false; });
 
-            // Кнопка переключения режима Моно / VR
-            btnMode.addEventListener('click', toggleVRMode);
-
-            // Кнопка выхода из VR на экране подсказки поворота
-            const btnExitOverlay = document.getElementById('btn-exit-vr-from-overlay');
-            if (btnExitOverlay) {
-                btnExitOverlay.addEventListener('click', () => {
-                    if (isVRMode) toggleVRMode();
-                });
-            }
-
             // Кнопка включения гироскопа
             btnGyro.addEventListener('click', toggleGyroscope);
 
@@ -579,43 +548,6 @@
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
             renderer.setSize(w, h);
-        }
-
-        function toggleVRMode() {
-            isVRMode = !isVRMode;
-            if (isVRMode) {
-                document.body.classList.add('vr-active');
-                enterTelegramFullscreen();
-                // Автоматически включаем гироскоп при входе в VR-режим
-                if (!isGyroEnabled) {
-                    toggleGyroscope();
-                }
-                // Пробуем программно заблокировать горизонтальную ориентацию (если браузер/WebView позволяет)
-                if (screen.orientation && typeof screen.orientation.lock === 'function') {
-                    screen.orientation.lock('landscape').catch(() => {});
-                }
-                modeLabel.textContent = 'Режим: VR-очки';
-                modeIcon.textContent = '🥽';
-                vrDivider.classList.remove('hidden');
-                reticleMono.classList.add('hidden');
-                reticleLeft.classList.remove('hidden');
-                reticleRight.classList.remove('hidden');
-                setToast('Вставь телефон в шлем и крути головой!');
-            } else {
-                document.body.classList.remove('vr-active');
-                if (screen.orientation && typeof screen.orientation.unlock === 'function') {
-                    try { screen.orientation.unlock(); } catch (e) {}
-                }
-                modeLabel.textContent = 'Режим: Моно';
-                modeIcon.textContent = '📱';
-                vrDivider.classList.add('hidden');
-                reticleMono.classList.remove('hidden');
-                reticleLeft.classList.add('hidden');
-                reticleRight.classList.add('hidden');
-                camera.aspect = window.innerWidth / window.innerHeight;
-                camera.updateProjectionMatrix();
-                setToast('Обычный режим обзора');
-            }
         }
 
         // Настоящая кватернионная система поворота камеры (как в THREE.DeviceOrientationControls)
@@ -819,7 +751,7 @@
             progressCircles.forEach(circle => {
                 circle.style.strokeDashoffset = offset.toFixed(2);
             });
-            [reticleMono, reticleLeft, reticleRight].forEach(el => {
+            [reticleLeft, reticleRight].forEach(el => {
                 if (active) el.classList.add('reticle-active');
                 else el.classList.remove('reticle-active');
             });
@@ -973,38 +905,39 @@
             updateGaze(dt);
             updatePhysics(dt, elapsed);
 
-            // Рендер: Моно или VR (два глаза)
+            // Рендер всегда в VR-режиме (два глаза)
             const w = window.innerWidth;
             const h = window.innerHeight;
+            const halfW = w / 2;
+            const eyeAspect = halfW / h;
 
-            if (isVRMode) {
-                camera.updateMatrixWorld(true);
-                stereoCamera.aspect = 0.5;
-                stereoCamera.update(camera);
+            // Вычисляем смещение левого и правого глаза относительно текущего поворота головы
+            _eyeOffsetL.set(-EYE_HALF_SEP, 0, 0).applyQuaternion(camera.quaternion);
+            _eyeOffsetR.set(EYE_HALF_SEP, 0, 0).applyQuaternion(camera.quaternion);
 
-                // Гарантированно синхронизируем поворот обоих глаз с основной камерой
-                stereoCamera.cameraL.quaternion.copy(camera.quaternion);
-                stereoCamera.cameraR.quaternion.copy(camera.quaternion);
-                stereoCamera.cameraL.updateMatrixWorld(true);
-                stereoCamera.cameraR.updateMatrixWorld(true);
+            eyeCameraL.position.copy(camera.position).add(_eyeOffsetL);
+            eyeCameraL.quaternion.copy(camera.quaternion);
+            eyeCameraL.aspect = eyeAspect;
+            eyeCameraL.updateProjectionMatrix();
 
-                renderer.setScissorTest(true);
+            eyeCameraR.position.copy(camera.position).add(_eyeOffsetR);
+            eyeCameraR.quaternion.copy(camera.quaternion);
+            eyeCameraR.aspect = eyeAspect;
+            eyeCameraR.updateProjectionMatrix();
 
-                // Левый глаз
-                renderer.setScissor(0, 0, w / 2, h);
-                renderer.setViewport(0, 0, w / 2, h);
-                renderer.render(scene, stereoCamera.cameraL);
+            renderer.setScissorTest(true);
 
-                // Правый глаз
-                renderer.setScissor(w / 2, 0, w / 2, h);
-                renderer.setViewport(w / 2, 0, w / 2, h);
-                renderer.render(scene, stereoCamera.cameraR);
+            // Левый глаз
+            renderer.setScissor(0, 0, halfW, h);
+            renderer.setViewport(0, 0, halfW, h);
+            renderer.render(scene, eyeCameraL);
 
-                renderer.setScissorTest(false);
-            } else {
-                renderer.setViewport(0, 0, w, h);
-                renderer.render(scene, camera);
-            }
+            // Правый глаз
+            renderer.setScissor(halfW, 0, halfW, h);
+            renderer.setViewport(halfW, 0, halfW, h);
+            renderer.render(scene, eyeCameraR);
+
+            renderer.setScissorTest(false);
         }
 
         window.onload = function () {
