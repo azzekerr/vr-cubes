@@ -101,9 +101,39 @@
         .neon-btn:active {
             transform: scale(0.95);
         }
+        /* Подсказка повернуть телефон горизонтально */
+        #rotate-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            background: rgba(5, 8, 20, 0.96);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+        }
+        @media (orientation: portrait) {
+            body.vr-active #rotate-overlay {
+                display: flex;
+            }
+        }
     </style>
 </head>
 <body>
+    <!-- Оверлей с просьбой повернуть iPhone горизонтально в VR-режиме -->
+    <div id="rotate-overlay">
+        <div class="text-6xl mb-4 animate-bounce">🔄📱</div>
+        <h2 class="text-xl font-bold text-white mb-2">Поверни iPhone горизонтально</h2>
+        <p class="text-sm text-sky-200/80 max-w-xs mb-6">
+            Для VR-шлема экран должен быть в альбомной ориентации (на весь экран).
+        </p>
+        <button id="btn-exit-vr-from-overlay" class="glass-panel rounded-2xl px-5 py-2.5 text-sm font-bold text-white">
+            Вернуться в Моно
+        </button>
+    </div>
+
     <!-- Контейнер для 3D-сцены -->
     <div id="canvas-container"></div>
 
@@ -179,16 +209,24 @@
     <script>
         // --- 1. Инициализация Telegram Mini App (если запущено внутри Telegram) ---
         const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-        if (tg) {
+        function enterTelegramFullscreen() {
+            if (!tg) return;
             try {
                 tg.ready();
                 tg.expand();
                 if (typeof tg.disableVerticalSwipes === 'function') {
                     tg.disableVerticalSwipes();
                 }
+                // Нативный полный экран (Telegram Bot API 8.0+)
+                if (typeof tg.requestFullscreen === 'function') {
+                    tg.requestFullscreen();
+                }
             } catch (e) {
-                console.warn('Telegram WebApp init warning:', e);
+                console.warn('Telegram fullscreen warning:', e);
             }
+        }
+        if (tg) {
+            enterTelegramFullscreen();
         }
 
         // --- 2. Глобальные переменные игры ---
@@ -505,6 +543,14 @@
             // Кнопка переключения режима Моно / VR
             btnMode.addEventListener('click', toggleVRMode);
 
+            // Кнопка выхода из VR на экране подсказки поворота
+            const btnExitOverlay = document.getElementById('btn-exit-vr-from-overlay');
+            if (btnExitOverlay) {
+                btnExitOverlay.addEventListener('click', () => {
+                    if (isVRMode) toggleVRMode();
+                });
+            }
+
             // Кнопка включения гироскопа
             btnGyro.addEventListener('click', toggleGyroscope);
 
@@ -528,6 +574,12 @@
         function toggleVRMode() {
             isVRMode = !isVRMode;
             if (isVRMode) {
+                document.body.classList.add('vr-active');
+                enterTelegramFullscreen();
+                // Пробуем программно заблокировать горизонтальную ориентацию (если браузер/WebView позволяет)
+                if (screen.orientation && typeof screen.orientation.lock === 'function') {
+                    screen.orientation.lock('landscape').catch(() => {});
+                }
                 modeLabel.textContent = 'Режим: VR-очки';
                 modeIcon.textContent = '🥽';
                 vrDivider.classList.remove('hidden');
@@ -536,6 +588,10 @@
                 reticleRight.classList.remove('hidden');
                 setToast('Вставь телефон в шлем (горизонтально)');
             } else {
+                document.body.classList.remove('vr-active');
+                if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+                    try { screen.orientation.unlock(); } catch (e) {}
+                }
                 modeLabel.textContent = 'Режим: Моно';
                 modeIcon.textContent = '📱';
                 vrDivider.classList.add('hidden');
