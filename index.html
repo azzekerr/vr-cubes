@@ -707,9 +707,35 @@
         }
 
         // --- 5. Логика взглядового прицела (Gaze Control) ---
-        function updateGaze(dt) {
-            raycaster.setFromCamera(centerScreen, camera);
+        const _lookDir = new THREE.Vector3();
+        const _toObj = new THREE.Vector3();
 
+        function findBestGazeTarget(candidates) {
+            // Сначала пробуем точный raycast прямо из центра взгляда
+            camera.getWorldDirection(_lookDir);
+            raycaster.set(camera.position, _lookDir);
+            const hits = raycaster.intersectObjects(candidates, false);
+            if (hits.length > 0) return hits[0].object;
+
+            // Если чуть промахнулись в VR-шлеме — «магнитное» прицеливание по углу
+            let bestObj = null;
+            let bestAngle = 0.24; // ~14 градусов допуск
+            for (let i = 0; i < candidates.length; i++) {
+                const obj = candidates[i];
+                const worldPos = new THREE.Vector3();
+                obj.getWorldPosition(worldPos);
+                _toObj.subVectors(worldPos, camera.position).normalize();
+                const dot = Math.max(-1, Math.min(1, _lookDir.dot(_toObj)));
+                const angle = Math.acos(dot);
+                if (angle < bestAngle) {
+                    bestAngle = angle;
+                    bestObj = obj;
+                }
+            }
+            return bestObj;
+        }
+
+        function updateGaze(dt) {
             // Что можно «увидеть» взглядом сейчас:
             const candidates = [];
             if (!heldCube) {
@@ -720,8 +746,7 @@
                 candidates.push(targetGlowMesh);
             }
 
-            const hits = raycaster.intersectObjects(candidates, false);
-            const hitObj = hits.length > 0 ? hits[0].object : null;
+            const hitObj = findBestGazeTarget(candidates);
 
             if (hitObj) {
                 if (gazedObject !== hitObj) {
