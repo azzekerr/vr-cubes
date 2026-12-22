@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+.<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
@@ -1028,5 +1028,218 @@
             requestAnimationFrame(animate);
         };
     </script>
+<script>
+// ===== ЛОББИ И МИНИ-ИГРА «ДОМ С КЛЮЧАМИ» =====
+const tower = { build: buildTower, reset: resetGame, gaze: updateGaze, phys: updatePhysics };
+const HX = 200; // дом стоит далеко от башни
+const ROOMS = [[-3, 3], [-3, -3], [3, -3], [3, 3]]; // первая комната стартовая, там выход
+const SPOTS = [ // комната, x, y, z от центра комнаты
+    [0, -2.3, 0.15, -1.8], [1, -2.2, 0.15, -1.2], [1, 1.8, 0.95, -2.2], [2, 2.3, 0.15, -1.8],
+    [2, -0.9, 0.15, -2.5], [3, 1.8, 0.95, -2.2], [3, 2.4, 0.15, 1.4], [1, -2.3, 0.15, -1.8]];
+let mode = 'lobby', lobbyUI = [], backBtn, homeBtn, exitDoor, arrows = [], keys = [], room = 0, found = 0, won = false, seconds = 0;
+
+function box(w, h, d, color, x, y, z) {
+    return part(scene, new THREE.BoxGeometry(w, h, d), color, HX + x, y, z);
+}
+
+function buildHouse() {
+    ROOMS.forEach(([x, z], i) => {
+        box(6, 0.1, 6, [0x8b5a2b, 0x475569, 0x7c2d12, 0x166534][i], x, -0.05, z);
+        box(1.2, 2, 0.6, 0x5c3a1e, x - 2.3, 1, z - 2.3);  // шкаф
+        box(1.3, 0.8, 0.8, 0xa16207, x + 1.8, 0.4, z - 2.2); // стол
+    });
+    const wall = 0xd6c7a1;
+    [-6, 6].forEach(v => { box(12.2, 3, 0.2, wall, 0, 1.5, v); box(0.2, 3, 12.2, wall, v, 1.5, 0); });
+    [[-4.9, 2.2], [0, 4.4], [4.9, 2.2]].forEach(([c, len]) => { // стены с проёмами
+        box(0.2, 3, len, wall, 0, 1.5, c);
+        box(len, 3, 0.2, wall, c, 1.5, 0);
+    });
+    exitDoor = box(0.1, 2.2, 1.2, 0x3f1d0b, -5.85, 1.1, 3);
+    for (let i = 0; i < 2; i++) {
+        const geo = new THREE.ConeGeometry(0.35, 0.7, 3);
+        geo.rotateX(Math.PI / 2);
+        const a = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        scene.add(a);
+        arrows.push(a);
+    }
+    for (let i = 0; i < 3; i++) {
+        const k = new THREE.Group();
+        const gold = 0xfacc15;
+        part(k, new THREE.TorusGeometry(0.11, 0.035, 8, 16), gold, -0.14, 0, 0);
+        part(k, new THREE.BoxGeometry(0.28, 0.05, 0.05), gold, 0.1, 0, 0);
+        part(k, new THREE.BoxGeometry(0.05, 0.1, 0.05), gold, 0.2, -0.05, 0);
+        k.children.forEach(m => m.material.emissive.set(0x665200));
+        scene.add(k);
+        keys.push(k);
+    }
+}
+
+function goTo(i) {
+    room = i;
+    const [x, z] = ROOMS[i];
+    camera.position.set(HX + x, 1.65, z);
+    const next = ROOMS.map((r, n) => n).filter(n => (ROOMS[n][0] === x) !== (ROOMS[n][1] === z));
+    arrows.forEach((a, k) => {
+        const [nx, nz] = ROOMS[next[k]];
+        a.position.set(HX + x + Math.sign(nx - x) * 1.8, 0.3, z + Math.sign(nz - z) * 1.8);
+        a.lookAt(HX + nx, 0.3, nz);
+        a.userData.to = next[k];
+    });
+    homeBtn.position.set(HX + x, 3.1, z - 1.6);
+}
+
+function startHouse() {
+    mode = 'house';
+    found = 0; seconds = 0; won = false;
+    const free = SPOTS.slice().sort(() => Math.random() - 0.5);
+    keys.forEach((k, i) => {
+        const [r, x, y, z] = free[i];
+        k.position.set(HX + ROOMS[r][0] + x, y, ROOMS[r][1] + z);
+        k.userData.room = r;
+        k.visible = true;
+    });
+    lobbyUI.forEach(o => o.visible = false);
+    backBtn.visible = false;
+    homeBtn.visible = false;
+    snow.visible = false;
+    goTo(0);
+}
+
+function toLobby(next) {
+    tower.reset();
+    showMenu(next === 'tower');
+    mode = next || 'lobby';
+    lobbyUI.forEach(o => o.visible = mode === 'lobby');
+    backBtn.visible = mode === 'tower';
+    homeBtn.visible = false;
+    snow.visible = true;
+    camera.position.set(0, 3.5, 0);
+}
+
+// возвращает объект, на который смотрели нужное время
+function gazeAt(list, time, dt) {
+    camera.getWorldDirection(_camDir);
+    let best = null, bestAngle = 0.14;
+    for (const o of list) {
+        const a = _toObj.subVectors(o.position, camera.position).angleTo(_camDir);
+        if (a < bestAngle) { bestAngle = a; best = o; }
+    }
+    if (best !== gazeTarget) { gazeTarget = best; gazeProgress = 0; }
+    if (best) gazeProgress += dt / time;
+    setReticleProgress(gazeProgress, Boolean(best));
+    if (gazeProgress < 1) return null;
+    gazeProgress = 0;
+    gazeTarget = null;
+    return best;
+}
+
+buildTower = function () {
+    tower.build();
+    buildHouse();
+    const head = label(['🎄 ВЫБЕРИ ИГРУ 🎄'], '#0f172a', 3, 0.7);
+    head.position.set(0, 4.3, -3.2);
+    const a = label(['Башня'], '#dc2626', 1.5, 0.7);
+    a.position.set(-1, 3.3, -3);
+    a.userData.go = () => toLobby('tower');
+    const b = label(['Дом'], '#7c3aed', 1.5, 0.7);
+    b.position.set(1, 3.3, -3);
+    b.userData.go = () => { houseLevel = 1; startHouse(); };
+    lobbyUI = [head, a, b];
+    backBtn = label(['В лобби'], '#334155', 1, 0.4);
+    backBtn.position.set(0, 2.6, -3);
+    homeBtn = label(['В лобби'], '#334155', 1, 0.4);
+    toLobby();
+};
+
+resetGame = function () {
+    if (mode === 'house') startHouse(); else tower.reset();
+};
+
+updateGaze = function (dt) {
+    if (mode === 'lobby') {
+        const hit = gazeAt(lobbyUI.slice(1), 1.2, dt);
+        if (hit) hit.userData.go();
+    } else if (mode === 'tower') {
+        if (state === 'play') return tower.gaze(dt);
+        backBtn.visible = true;
+        const hit = gazeAt([...buttons, backBtn], 1.2, dt);
+        if (!hit) return;
+        if (hit === backBtn) return toLobby();
+        level = hit.userData.level;
+        tower.reset();
+        state = 'play';
+        showMenu(false);
+        backBtn.visible = false;
+        nextWave();
+    } else {
+        const list = [homeBtn];
+        if (!won) {
+            list.push(...arrows, ...keys.filter(k => k.visible && k.userData.room === room));
+            if (room === 0 && found === 3) list.push(exitDoor);
+        }
+        const hit = gazeAt(list, 0.9, dt);
+        if (!hit) return;
+        if (hit === homeBtn) toLobby();
+        else if (hit === exitDoor) { won = true; winTimer = 4; exitDoor.material.color.set(0x22c55e); }
+        else if (keys.includes(hit)) { hit.visible = false; found++; }
+        else goTo(hit.userData.to);
+    }
+};
+
+updatePhysics = function (dt) {
+    if (mode !== 'house') {
+        arrows.forEach(a => a.visible = false);
+        keys.forEach(k => k.visible = false);
+        return tower.phys(dt);
+    }
+    arrows.forEach(a => a.visible = !won);
+    keys.forEach(k => k.rotation.y += dt * 2);
+    if (!won) { seconds += dt; exitDoor.material.color.set(found === 3 ? 0x16a34a : 0x3f1d0b); }
+    hud.visible = true;
+    if (won && (winTimer -= dt) <= 0) { houseLevel++; startHouse(); }
+    drawHud(won ? 'Уровень пройден за ' + Math.round(seconds) + ' с\nСейчас следующий...'
+        : 'Уровень ' + houseLevel + '   Ключи: ' + found + '/3\n' + (found === 3 ? 'Найди зелёную дверь' : 'Ищи по комнатам'));
+    camera.getWorldDirection(_camDir);
+    const yaw = Math.atan2(_camDir.x, _camDir.z);
+    hud.position.set(camera.position.x + Math.sin(yaw) * 2.2, 0.8, camera.position.z + Math.cos(yaw) * 2.2);
+};
+
+// ===== МЕНЮ ВЫХОДА: ПОСМОТРИ ВВЕРХ =====
+let houseLevel = 1, winTimer = 0, exitBtn, paused = false;
+const base = { build: buildTower, gaze: updateGaze, phys: updatePhysics };
+
+buildTower = function () {
+    base.build();
+    exitBtn = label(['✕ Выйти в лобби'], '#b91c1c', 1.6, 0.45);
+    exitBtn.visible = false;
+};
+
+updateGaze = function (dt) {
+    camera.getWorldDirection(_camDir);
+    const inGame = mode === 'house' || (mode === 'tower' && state === 'play');
+    if (!inGame) paused = false;
+    else if (!paused && _camDir.y > 0.65) { // голова поднята примерно на 40°
+        paused = true;
+        const yaw = Math.atan2(_camDir.x, _camDir.z);
+        exitBtn.position.set(Math.sin(yaw) * 1.5, 2.6, Math.cos(yaw) * 1.5).add(camera.position);
+        gazeTarget = null;
+    } else if (paused && _camDir.y < 0.4) {
+        paused = false;
+        gazeTarget = null;
+        setReticleProgress(0, false);
+    }
+    exitBtn.visible = paused;
+    if (!paused) return base.gaze(dt);
+    if (gazeAt([exitBtn], 1.2, dt)) {
+        paused = false;
+        exitBtn.visible = false;
+        toLobby();
+    }
+};
+
+updatePhysics = function (dt) {
+    if (!paused) base.phys(dt);
+};
+</script>
 </body>
 </html>
