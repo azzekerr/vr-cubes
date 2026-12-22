@@ -1,4 +1,4 @@
-.<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
@@ -47,6 +47,9 @@
             display: flex;
             align-items: center;
             justify-content: center;
+        }
+        .reticle-wrapper.hidden {
+            display: none !important;
         }
         .reticle-mono {
             left: 50%;
@@ -975,6 +978,8 @@
             const h = window.innerHeight;
 
             if (isVRMode) {
+                camera.updateMatrixWorld();
+                stereoCamera.aspect = 0.5;
                 stereoCamera.update(camera);
                 renderer.setScissorTest(true);
 
