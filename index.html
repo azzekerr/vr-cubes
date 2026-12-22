@@ -408,7 +408,7 @@
             document.querySelector('.reticle-right').style.left = (halfPx + lensPx) + 'px';
         }
 
-        let enemies = [], orb, hud, hudCtx, hudTex, beam;
+        let enemies = [], buttons = [], title, snow, level = 1, hud, hudCtx, hudTex, beam;
         let hp = 5, wave = 0, toSpawn = 0, spawnIn = 0, state = 'menu', beamTime = 0, hudText = '';
 
         function buildTower() {
@@ -422,10 +422,27 @@
                 m.position.set(Math.cos(a) * 1.35, 2.1, Math.sin(a) * 1.35);
                 scene.add(m);
             }
-            orb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 20, 14),
-                new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-            orb.position.set(0, 3.3, -3);
-            scene.add(orb);
+            [['Легко', '#16a34a', 0.75], ['Нормально', '#2563eb', 1], ['Сложно', '#dc2626', 1.35]].forEach((d, i) => {
+                const b = label([d[0]], d[1], 1.4, 0.55);
+                b.position.set((i - 1) * 1.6, 3.2, -3);
+                b.userData.level = d[2];
+                buttons.push(b);
+            });
+            title = label(['❄ ЗАЩИТА БАШНИ ❄', 'Смотри на кнопку'], '#0f172a', 3, 1);
+            title.position.set(0, 4.3, -3.2);
+
+            const dc = document.createElement('canvas');
+            dc.width = dc.height = 32;
+            const d = dc.getContext('2d');
+            d.fillStyle = '#fff';
+            d.beginPath(); d.arc(16, 16, 14, 0, Math.PI * 2); d.fill();
+            const pos = [];
+            for (let i = 0; i < 900; i++) pos.push(Math.random() * 30 - 15, Math.random() * 12, Math.random() * 30 - 15);
+            const sg = new THREE.BufferGeometry();
+            sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            snow = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dc), size: 0.09, transparent: true, depthWrite: false }));
+            snow.frustumCulled = false;
+            scene.add(snow);
 
             const cv = document.createElement('canvas');
             cv.width = 512; cv.height = 128;
@@ -441,6 +458,61 @@
             scene.add(beam);
         }
 
+        function label(lines, color, w, h) {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = Math.round(512 * h / w);
+            const x = c.getContext('2d');
+            x.fillStyle = color;
+            x.fillRect(0, 0, c.width, c.height);
+            x.fillStyle = '#fff';
+            x.textAlign = 'center';
+            x.textBaseline = 'middle';
+            x.font = 'bold ' + (lines.length > 1 ? 40 : 90) + 'px sans-serif';
+            lines.forEach((t, i) => x.fillText(t, 256, c.height * (i + 1) / (lines.length + 1)));
+            const tex = new THREE.CanvasTexture(c);
+            tex.minFilter = THREE.LinearFilter;
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+            sp.scale.set(w, h, 1);
+            scene.add(sp);
+            return sp;
+        }
+
+        function part(group, geo, color, x, y, z) {
+            const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+            m.position.set(x, y, z);
+            group.add(m);
+            return m;
+        }
+
+        // лицо смотрит в +Z, центр модели на высоте 0.8
+        function makeMonster(big) {
+            const g = new THREE.Group();
+            const ball = r => new THREE.SphereGeometry(r, 14, 10);
+            const cone = (r, h) => new THREE.ConeGeometry(r, h, 10);
+            const eyes = (y, z) => [-0.12, 0.12].forEach(x => {
+                part(g, ball(0.07), 0xff2200, x, y, z).material.emissive.set(0xaa1100);
+                part(g, new THREE.BoxGeometry(0.18, 0.04, 0.04), 0x111111, x, y + 0.1, z + 0.03).rotation.z = x > 0 ? 0.45 : -0.45;
+            });
+            if (big) { // злая ёлка
+                part(g, new THREE.CylinderGeometry(0.15, 0.2, 0.4, 8), 0x6b4423, 0, -0.6, 0);
+                [[0.75, -0.1], [0.6, 0.35], [0.45, 0.75]].forEach(([r, y]) => part(g, cone(r, 0.8), 0x14532d, 0, y, 0));
+                part(g, ball(0.12), 0xfacc15, 0, 1.2, 0);
+                eyes(0.3, 0.46);
+                for (let i = -2; i <= 2; i++) part(g, cone(0.04, 0.14), 0xffffff, i * 0.08, 0.05, 0.56).rotation.x = Math.PI;
+            } else { // злой снеговик
+                part(g, ball(0.45), 0xf1f5f9, 0, -0.35, 0);
+                part(g, ball(0.32), 0xf1f5f9, 0, 0.25, 0);
+                part(g, ball(0.24), 0xf1f5f9, 0, 0.7, 0);
+                eyes(0.75, 0.21);
+                part(g, cone(0.05, 0.3), 0xf97316, 0, 0.66, 0.35).rotation.x = Math.PI / 2;
+                part(g, new THREE.CylinderGeometry(0.17, 0.17, 0.28, 12), 0x111111, 0, 1.02, 0);
+                part(g, new THREE.CylinderGeometry(0.28, 0.28, 0.04, 12), 0x111111, 0, 0.9, 0);
+                part(g, new THREE.TorusGeometry(0.21, 0.06, 8, 16), 0xdc2626, 0, 0.5, 0).rotation.x = Math.PI / 2;
+                [-1, 1].forEach(k => part(g, new THREE.CylinderGeometry(0.025, 0.035, 0.65, 6), 0x6b4423, k * 0.55, 0.35, 0).rotation.z = -k * 0.9);
+            }
+            return g;
+        }
+
         function drawHud(text) {
             if (text === hudText) return;
             hudText = text;
@@ -454,11 +526,16 @@
             hudTex.needsUpdate = true;
         }
 
+        function showMenu(on) {
+            title.visible = on;
+            buttons.forEach(b => b.visible = on);
+        }
+
         function resetGame() {
             enemies.forEach(e => scene.remove(e.mesh));
             enemies = [];
             hp = 5; wave = 0; score = 0; toSpawn = 0; state = 'menu';
-            orb.visible = true;
+            showMenu(true);
             if (elScore) elScore.textContent = '0';
         }
 
@@ -472,13 +549,13 @@
             // первые враги идут спереди, дальше со всех сторон
             const a = wave === 1 ? (Math.random() - 0.5) * 2 : Math.random() * Math.PI * 2;
             const big = wave > 2 && Math.random() < 0.2;
-            const size = big ? 1.3 : 0.8;
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size),
-                new THREE.MeshStandardMaterial({ color: big ? 0xa855f7 : 0xef4444 }));
-            mesh.position.set(Math.sin(a) * 14, size / 2, -Math.cos(a) * 14);
-            mesh.lookAt(0, size / 2, 0);
+            const mesh = makeMonster(big);
+            const k = big ? 1.25 : 1;
+            mesh.scale.setScalar(k);
+            mesh.position.set(Math.sin(a) * 14, 0.8 * k, -Math.cos(a) * 14);
+            mesh.lookAt(0, mesh.position.y, 0);
             scene.add(mesh);
-            enemies.push({ mesh, hp: big ? 2 : 1, speed: (big ? 0.6 : 0.9) + wave * 0.1 });
+            enemies.push({ mesh, hp: big ? 2 : 1, speed: ((big ? 0.6 : 0.9) + wave * 0.1) * level });
         }
 
         function initScene() {
@@ -506,25 +583,23 @@
             scene.add(dirLight);
 
             // Пол + сетка для ощущения пространства в VR
-            const floorGeo = new THREE.PlaneGeometry(40, 40);
-            const floorMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
-            const floor = new THREE.Mesh(floorGeo, floorMat);
+            const gc = document.createElement('canvas');
+            gc.width = gc.height = 256;
+            const g = gc.getContext('2d');
+            g.fillStyle = '#2f5d34';
+            g.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 2500; i++) {
+                const x = Math.random() * 256, y = Math.random() * 256;
+                g.strokeStyle = ['#3f7a42', '#24492a', '#5b9455', '#cfe3d4'][i % 25 === 0 ? 3 : i % 3];
+                g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.random() * 4 - 2, y - 3 - Math.random() * 6); g.stroke();
+            }
+            const grass = new THREE.CanvasTexture(gc);
+            grass.wrapS = grass.wrapT = THREE.RepeatWrapping;
+            grass.repeat.set(20, 20);
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+                new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }));
             floor.rotation.x = -Math.PI / 2;
             scene.add(floor);
-
-            const grid = new THREE.GridHelper(40, 40, 0x1e3a5f, 0x1f2937);
-            grid.position.y = 0.01;
-            scene.add(grid);
-
-            // Ориентиры вокруг (колонны), чтобы легко ощущать поворот на 360°
-            const pillarGeo = new THREE.CylinderGeometry(0.18, 0.18, 3.2, 12);
-            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
-            for (let i = 0; i < 8; i++) {
-                const ang = (i / 8) * Math.PI * 2;
-                const p = new THREE.Mesh(pillarGeo, pillarMat);
-                p.position.set(Math.cos(ang) * 7.5, 1.6, Math.sin(ang) * 7.5);
-                scene.add(p);
-            }
 
             buildTower();
             initBarrelDistortion();
@@ -690,7 +765,7 @@
 
         function updateGaze(dt) {
             camera.getWorldDirection(_camDir);
-            const list = state === 'play' ? enemies.map(e => e.mesh) : [orb];
+            const list = state === 'play' ? enemies.map(e => e.mesh) : buttons;
             let best = null, bestAngle = 0.14;
             for (const m of list) {
                 const ang = _toObj.subVectors(m.position, camera.position).angleTo(_camDir);
@@ -709,10 +784,11 @@
             gazeTarget = null;
             setReticleProgress(0, false);
 
-            if (best === orb) {
+            if (state !== 'play') {
+                level = best.userData.level;
                 resetGame();
                 state = 'play';
-                orb.visible = false;
+                showMenu(false);
                 nextWave();
                 return;
             }
@@ -720,7 +796,8 @@
             beam.geometry.setFromPoints([new THREE.Vector3(0, 2.6, 0), best.position.clone()]);
             beamTime = 0.12;
             if (--e.hp > 0) {
-                best.scale.multiplyScalar(0.7);
+                best.scale.multiplyScalar(0.75);
+                best.position.y *= 0.75;
             } else {
                 scene.remove(best);
                 enemies.splice(enemies.indexOf(e), 1);
@@ -758,15 +835,25 @@
                 }
                 if (hp <= 0) {
                     state = 'over';
-                    orb.visible = true;
+                    showMenu(true);
                     enemies.forEach(e => scene.remove(e.mesh));
                     enemies = [];
                 } else if (!toSpawn && !enemies.length) {
                     nextWave();
                 }
             }
-            if (state === 'menu') drawHud('Защити башню!\nСмотри на зелёный шар');
-            else if (state === 'over') drawHud('Башня пала. Волна ' + wave + ', очки ' + score + '\nШар: ещё раз');
+            const sp = snow.geometry.attributes.position;
+            for (let i = 0; i < sp.count; i++) {
+                let y = sp.getY(i) - (0.6 + (i % 5) * 0.12) * dt;
+                if (y < 0) y += 12;
+                sp.setY(i, y);
+                sp.setX(i, sp.getX(i) + Math.sin(y * 2 + i) * 0.15 * dt);
+            }
+            sp.needsUpdate = true;
+
+            hud.visible = state !== 'menu';
+            if (state === 'menu') hudText = '';
+            else if (state === 'over') drawHud('Башня пала. Волна ' + wave + ', очки ' + score + '\nВыбери сложность');
             else drawHud('♥'.repeat(hp) + '   Волна ' + wave + '\n' + side);
 
             // табличка следует за поворотом головы, чуть ниже прицела
