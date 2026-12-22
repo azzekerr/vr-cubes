@@ -78,25 +78,18 @@
             transform: scale(1.4);
             background: #22d3ee;
         }
-        /* Разделитель для режима VR-очков */
+        /* Разделитель для режима VR-очков (как в Google Cardboard) */
         #vr-divider {
             position: fixed;
-            top: 0;
-            bottom: 0;
+            bottom: 8%;
+            height: 22%;
             left: 50%;
             width: 2px;
             transform: translateX(-50%);
-            background: rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.85);
+            border-radius: 2px;
             z-index: 15;
             pointer-events: none;
-        }
-        /* Стили кнопок */
-        .glass-panel {
-            background: rgba(15, 23, 42, 0.65);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(56, 189, 248, 0.25);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
         }
         .neon-btn {
             transition: all 0.2s ease;
@@ -278,6 +271,76 @@
         const _eyeOffsetL = new THREE.Vector3();
         const _eyeOffsetR = new THREE.Vector3();
 
+        // Пост-обработка: Cardboard Barrel Distortion под линзы
+        let vrRenderTarget = null;
+        let postScene = null;
+        let postCamera = null;
+        let postMaterial = null;
+
+        function initBarrelDistortion() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const pr = Math.min(window.devicePixelRatio, 2);
+
+            vrRenderTarget = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                format: THREE.RGBAFormat
+            });
+
+            postScene = new THREE.Scene();
+            postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+            postMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    tDiffuse: { value: vrRenderTarget.texture },
+                    k1: { value: 0.28 },
+                    k2: { value: 0.08 },
+                    scale: { value: 0.82 }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D tDiffuse;
+                    uniform float k1;
+                    uniform float k2;
+                    uniform float scale;
+                    varying vec2 vUv;
+
+                    void main() {
+                        bool isRight = vUv.x > 0.5;
+                        vec2 uv = vec2(
+                            isRight ? (vUv.x - 0.5) * 2.0 : vUv.x * 2.0,
+                            vUv.y
+                        );
+                        vec2 centered = (uv - 0.5) * 2.0;
+                        float r2 = dot(centered, centered);
+                        float r4 = r2 * r2;
+
+                        float factor = 1.0 + k1 * r2 + k2 * r4;
+                        vec2 distorted = centered * factor / scale;
+                        vec2 finalUv = distorted * 0.5 + 0.5;
+
+                        if (finalUv.x < 0.0 || finalUv.x > 1.0 || finalUv.y < 0.0 || finalUv.y > 1.0) {
+                            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                            return;
+                        }
+
+                        float texX = isRight ? (0.5 + finalUv.x * 0.5) : (finalUv.x * 0.5);
+                        gl_FragColor = texture2D(tDiffuse, vec2(texX, finalUv.y));
+                    }
+                `
+            });
+
+            const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMaterial);
+            postScene.add(quad);
+        }
+
         function initScene() {
             scene = new THREE.Scene();
             scene.background = new THREE.Color(0x050814);
@@ -330,6 +393,9 @@
             renderer.shadowMap.enabled = true;
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
             container.appendChild(renderer.domElement);
+
+            // Инициализируем Cardboard-шейдер искажения под линзы
+            initBarrelDistortion();
 
             // Освещение
             const ambientLight = new THREE.AmbientLight(0x88aaff, 0.55);
@@ -545,50 +611,52 @@
         function onWindowResize() {
             const w = window.innerWidth;
             const h = window.innerHeight;
+            const pr = Math.min(window.devicePixelRatio, 2);
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
             renderer.setSize(w, h);
+            if (vrRenderTarget) {
+                vrRenderTarget.setSize(Math.floor(w * pr), Math.floor(h * pr));
+            }
         }
 
-        // Настоящая кватернионная система поворота камеры (как в THREE.DeviceOrientationControls)
+        // --- Кватернионная система обзора 360° ---
+        let hasGyroQuaternion = false;
+        const targetQuaternion = new THREE.Quaternion();
         const _zee = new THREE.Vector3(0, 0, 1);
         const _euler = new THREE.Euler();
         const _q0 = new THREE.Quaternion();
-        const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 вокруг X (экран смотрит вперёд)
-        let targetQuaternion = new THREE.Quaternion();
-        let hasGyroQuaternion = false;
+        const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 вокруг X
+        let screenOrient = 0;
 
-        let baseAlpha = null;
-        function applyOrientationAngles(alpha, beta, gamma, isRadians = false) {
-            if (alpha === null || beta === null || gamma === null) return;
-            // Вспомогательная проверка: если Telegram шлёт углы, но они в градусах (больше 2*PI), авто-конвертируем
-            let a = (alpha - baseAlpha);
-            let b = beta;
-            let g = gamma;
-            const looksLikeDegrees = Math.abs(beta) > 6.5 || Math.abs(gamma) > 6.5 || Math.abs(alpha) > 6.5;
-            const toRad = (isRadians && !looksLikeDegrees) ? 1 : (Math.PI / 180);
-
-            if (debugGyro) {
-                debugGyro.classList.remove('hidden');
-                const unit = toRad === 1 ? 'rad' : 'deg';
-                debugGyro.textContent = `${gyroSource} (${unit}) | a:${alpha.toFixed(2)} b:${beta.toFixed(2)} g:${gamma.toFixed(2)}`;
+        function updateScreenOrient() {
+            if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+                screenOrient = THREE.MathUtils.degToRad(window.screen.orientation.angle);
+            } else if (typeof window.orientation === 'number') {
+                screenOrient = THREE.MathUtils.degToRad(window.orientation);
+            } else {
+                screenOrient = 0;
             }
+        }
+        window.addEventListener('orientationchange', updateScreenOrient);
+        updateScreenOrient();
 
-            const orientDeg = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
-                ? window.screen.orientation.angle
-                : (typeof window.orientation === 'number' ? window.orientation : (window.innerWidth > window.innerHeight ? 90 : 0));
+        function applyOrientationAngles(alpha, beta, gamma, isRadians) {
+            if (alpha == null || beta == null || gamma == null) return;
+            const a = isRadians ? alpha : THREE.MathUtils.degToRad(alpha);
+            const b = isRadians ? beta : THREE.MathUtils.degToRad(beta);
+            const g = isRadians ? gamma : THREE.MathUtils.degToRad(gamma);
 
-            a = a * toRad;
-            b = b * toRad;
-            g = g * toRad;
-            const orient = orientDeg * (Math.PI / 180);
-
-            // Собираем кватернион камеры точно как в WebVR / Cardboard
             _euler.set(b, a, -g, 'YXZ');
             targetQuaternion.setFromEuler(_euler);
-            targetQuaternion.multiply(_q1); // поправка: камера смотрит в заднюю стенку телефона
-            targetQuaternion.multiply(_q0.setFromAxisAngle(_zee, -orient)); // поправка на поворот экрана
+            targetQuaternion.multiply(_q1);
+            targetQuaternion.multiply(_q0.setFromAxisAngle(_zee, -screenOrient));
             hasGyroQuaternion = true;
+
+            if (debugGyro && !debugGyro.classList.contains('hidden')) {
+                const mode = isRadians ? 'rad' : 'deg';
+                debugGyro.textContent = `${gyroSource} (${mode}) | a:${a.toFixed(2)} b:${b.toFixed(2)} g:${g.toFixed(2)}`;
+            }
         }
 
         function onBrowserDeviceOrientation(e) {
@@ -596,93 +664,81 @@
             applyOrientationAngles(e.alpha, e.beta, e.gamma, false);
         }
 
+        function requestBrowserGyro() {
+            if (typeof DeviceOrientationEvent === 'undefined') {
+                setToast('Гироскоп не поддерживается этим устройством');
+                return;
+            }
+            const startListen = () => {
+                gyroSource = 'browser';
+                isGyroEnabled = true;
+                window.addEventListener('deviceorientation', onBrowserDeviceOrientation);
+                updateGyroUI(true);
+                debugGyro.classList.remove('hidden');
+                setToast('Гироскоп включён (браузер)');
+            };
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission()
+                    .then(state => {
+                        if (state === 'granted') startListen();
+                        else setToast('Доступ к гироскопу запрещён');
+                    })
+                    .catch(err => {
+                        console.warn('Gyro permission error:', err);
+                        setToast('Ошибка доступа к гироскопу');
+                    });
+            } else {
+                startListen();
+            }
+        }
+
         function toggleGyroscope() {
             if (isGyroEnabled) {
                 stopGyroscope();
                 return;
             }
+            enterTelegramFullscreen();
+            debugGyro.classList.remove('hidden');
+            debugGyro.textContent = 'gyro: запуск...';
 
-            if (debugGyro) {
-                debugGyro.classList.remove('hidden');
-                debugGyro.textContent = 'gyro: запрос доступа...';
-            }
-
-            // 1. Сначала пробуем нативный Telegram WebApp DeviceOrientation (с таймаутом на случай зависания коллбэка)
             if (tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.start === 'function') {
-                let resolved = false;
+                let answered = false;
                 const fallbackTimer = setTimeout(() => {
-                    if (!resolved) {
-                        resolved = true;
+                    if (!answered) {
+                        answered = true;
+                        debugGyro.textContent = 'gyro: Telegram молчит -> browser';
                         requestBrowserGyro();
                     }
                 }, 600);
 
                 try {
-                    baseAlpha = null;
                     tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false }, (started) => {
-                        if (resolved) return;
-                        resolved = true;
+                        if (answered) return;
+                        answered = true;
                         clearTimeout(fallbackTimer);
-
                         if (started) {
-                            isGyroEnabled = true;
                             gyroSource = 'telegram';
+                            isGyroEnabled = true;
                             updateGyroUI(true);
-                            setToast('Гироскоп Telegram активен!');
-                            setTimeout(() => {
-                                if (gyroSource === 'telegram' && tg.DeviceOrientation.alpha === null) {
-                                    stopGyroscope();
-                                    requestBrowserGyro();
-                                }
-                            }, 1000);
+                            setToast('Гироскоп включён (Telegram)');
                         } else {
                             requestBrowserGyro();
                         }
                     });
-                    return;
                 } catch (e) {
-                    resolved = true;
-                    clearTimeout(fallbackTimer);
-                    console.warn('TG DeviceOrientation fallback:', e);
+                    if (!answered) {
+                        answered = true;
+                        clearTimeout(fallbackTimer);
+                        requestBrowserGyro();
+                    }
                 }
-            }
-
-            // 2. Стандартный браузерный API (с запросом разрешения на iOS)
-            requestBrowserGyro();
-        }
-
-        function requestBrowserGyro() {
-            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-                DeviceOrientationEvent.requestPermission()
-                    .then((response) => {
-                        if (response === 'granted') {
-                            baseAlpha = null;
-                            isGyroEnabled = true;
-                            gyroSource = 'browser';
-                            window.addEventListener('deviceorientation', onBrowserDeviceOrientation);
-                            updateGyroUI(true);
-                            setToast('Гироскоп iOS активен!');
-                        } else {
-                            setToast('Нет доступа к гироскопу — крути мышкой/пальцем');
-                        }
-                    })
-                    .catch(() => {
-                        setToast('Датчик недоступен на этом устройстве');
-                    });
-            } else if ('DeviceOrientationEvent' in window) {
-                baseAlpha = null;
-                isGyroEnabled = true;
-                gyroSource = 'browser';
-                window.addEventListener('deviceorientation', onBrowserDeviceOrientation);
-                updateGyroUI(true);
-                setToast('Гироскоп активен! Покрути телефон');
             } else {
-                setToast('На ПК нет гироскопа — зажми мышь и крути');
+                requestBrowserGyro();
             }
         }
 
         function stopGyroscope() {
-            if (gyroSource === 'telegram' && tg && tg.DeviceOrientation) {
+            if (gyroSource === 'telegram' && tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.stop === 'function') {
                 try { tg.DeviceOrientation.stop(); } catch (e) {}
             }
             if (gyroSource === 'browser') {
@@ -697,7 +753,7 @@
         function updateGyroUI(active) {
             if (active) {
                 gyroLabel.textContent = 'Гироскоп: ВКЛ';
-                btnGyro.className = 'neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/30 flex items-center gap-2';
+                btnGyro.className = 'neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 shadow-lg shadow-emerald-500/30 flex items-center gap-2';
             } else {
                 gyroLabel.textContent = 'Включить гироскоп';
                 btnGyro.className = 'neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-400 shadow-lg shadow-cyan-500/30 flex items-center gap-2';
@@ -949,11 +1005,14 @@
             updateGaze(dt);
             updatePhysics(dt, elapsed);
 
-            // Рендер всегда в VR-режиме (два глаза)
+            // Рендер всегда в VR-режиме (два глаза) с бочкообразным искажением под линзы
             const w = window.innerWidth;
             const h = window.innerHeight;
-            const halfW = w / 2;
-            const eyeAspect = halfW / h;
+            const pr = Math.min(window.devicePixelRatio, 2);
+            const rtW = Math.floor(w * pr);
+            const rtH = Math.floor(h * pr);
+            const halfW = rtW / 2;
+            const eyeAspect = (w / 2) / h;
 
             // Вычисляем смещение левого и правого глаза относительно текущего поворота головы
             _eyeOffsetL.set(-EYE_HALF_SEP, 0, 0).applyQuaternion(camera.quaternion);
@@ -969,19 +1028,37 @@
             eyeCameraR.aspect = eyeAspect;
             eyeCameraR.updateProjectionMatrix();
 
-            renderer.setScissorTest(true);
+            if (vrRenderTarget && postScene && postCamera) {
+                renderer.setRenderTarget(vrRenderTarget);
+                renderer.setScissorTest(true);
 
-            // Левый глаз
-            renderer.setScissor(0, 0, halfW, h);
-            renderer.setViewport(0, 0, halfW, h);
-            renderer.render(scene, eyeCameraL);
+                // Левый глаз
+                renderer.setScissor(0, 0, halfW, rtH);
+                renderer.setViewport(0, 0, halfW, rtH);
+                renderer.render(scene, eyeCameraL);
 
-            // Правый глаз
-            renderer.setScissor(halfW, 0, halfW, h);
-            renderer.setViewport(halfW, 0, halfW, h);
-            renderer.render(scene, eyeCameraR);
+                // Правый глаз
+                renderer.setScissor(halfW, 0, halfW, rtH);
+                renderer.setViewport(halfW, 0, halfW, rtH);
+                renderer.render(scene, eyeCameraR);
 
-            renderer.setScissorTest(false);
+                renderer.setScissorTest(false);
+
+                // Выводим на экран через Cardboard Barrel Distortion шейдер
+                renderer.setRenderTarget(null);
+                renderer.setViewport(0, 0, w, h);
+                renderer.render(postScene, postCamera);
+            } else {
+                renderer.setScissorTest(true);
+                renderer.setScissor(0, 0, w / 2, h);
+                renderer.setViewport(0, 0, w / 2, h);
+                renderer.render(scene, eyeCameraL);
+
+                renderer.setScissor(w / 2, 0, w / 2, h);
+                renderer.setViewport(w / 2, 0, w / 2, h);
+                renderer.render(scene, eyeCameraR);
+                renderer.setScissorTest(false);
+            }
         }
 
         window.onload = function () {
