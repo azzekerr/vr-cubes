@@ -978,9 +978,16 @@
             const h = window.innerHeight;
 
             if (isVRMode) {
-                camera.updateMatrixWorld();
+                camera.updateMatrixWorld(true);
                 stereoCamera.aspect = 0.5;
                 stereoCamera.update(camera);
+
+                // Гарантированно синхронизируем поворот обоих глаз с основной камерой
+                stereoCamera.cameraL.quaternion.copy(camera.quaternion);
+                stereoCamera.cameraR.quaternion.copy(camera.quaternion);
+                stereoCamera.cameraL.updateMatrixWorld(true);
+                stereoCamera.cameraR.updateMatrixWorld(true);
+
                 renderer.setScissorTest(true);
 
                 // Левый глаз
