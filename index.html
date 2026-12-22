@@ -3,44 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>VR Кубики — Тест для Telegram Mini App</title>
-    <!-- Telegram Web App SDK -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <title>VR Кубики — Google Cardboard v2</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Telegram WebApp SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Three.js r128 -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <style>
-        * {
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-            user-select: none;
-        }
         html, body {
             margin: 0;
             padding: 0;
             width: 100%;
             height: 100%;
             overflow: hidden;
-            background-color: #050814;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #000;
+            font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
             touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
         }
         #canvas-container {
             position: fixed;
             inset: 0;
-            width: 100%;
-            height: 100%;
+            width: 100vw;
+            height: 100vh;
+            background: #000;
         }
         canvas {
             display: block;
             width: 100%;
             height: 100%;
         }
-        /* Прицел (Gaze Control) */
+        /* Прицелы (Gaze) строго по центру левого и правого глаза */
         .reticle-wrapper {
             position: fixed;
             top: 50%;
+            width: 44px;
+            height: 44px;
             transform: translate(-50%, -50%);
             pointer-events: none;
             z-index: 20;
@@ -48,239 +48,285 @@
             align-items: center;
             justify-content: center;
         }
-        .reticle-wrapper.hidden {
-            display: none !important;
-        }
-        .reticle-mono {
-            left: 50%;
-        }
-        .reticle-left {
-            left: 25%;
-        }
-        .reticle-right {
-            left: 75%;
-        }
-        .reticle-svg {
-            width: 48px;
-            height: 48px;
-            transform: rotate(-90deg);
-        }
+        .reticle-left { left: 25%; }
+        .reticle-right { left: 75%; }
         .reticle-dot {
-            position: absolute;
             width: 6px;
             height: 6px;
             border-radius: 9999px;
-            background: rgba(255, 255, 255, 0.9);
-            box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
-            transition: transform 0.15s ease, background-color 0.15s ease;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+            transition: transform 0.15s ease, background 0.15s ease;
         }
-        .reticle-active .reticle-dot {
-            transform: scale(1.4);
+        .reticle-dot.active {
             background: #22d3ee;
+            transform: scale(1.4);
         }
-        /* Разделитель для режима VR-очков (как в Google Cardboard) */
-        #vr-divider {
+        .reticle-ring {
+            position: absolute;
+            inset: 0;
+            transform: rotate(-90deg);
+        }
+        /* Нижний разделитель линз в стиле Google Cardboard */
+        .vr-divider {
             position: fixed;
-            bottom: 8%;
-            height: 22%;
             left: 50%;
+            bottom: 8px;
             width: 2px;
+            height: 42%;
             transform: translateX(-50%);
-            background: rgba(255, 255, 255, 0.85);
-            border-radius: 2px;
-            z-index: 15;
+            background: rgba(255, 255, 255, 0.65);
+            border-radius: 9999px;
             pointer-events: none;
-        }
-        .neon-btn {
-            transition: all 0.2s ease;
-        }
-        .neon-btn:active {
-            transform: scale(0.95);
+            z-index: 15;
         }
         /* Подсказка повернуть телефон горизонтально */
         #rotate-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 50;
-            background: rgba(5, 8, 20, 0.96);
             display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 24px;
         }
         @media (orientation: portrait) {
-            body.vr-active #rotate-overlay {
+            #rotate-overlay {
                 display: flex;
             }
         }
     </style>
 </head>
-<body class="vr-active">
-    <!-- Оверлей с просьбой повернуть iPhone горизонтально -->
-    <div id="rotate-overlay">
-        <div class="text-6xl mb-4 animate-bounce">🔄📱</div>
-        <h2 class="text-xl font-bold text-white mb-2">Поверни iPhone горизонтально</h2>
-        <p class="text-sm text-sky-200/80 max-w-xs">
-            Для VR-шлема экран должен быть в альбомной ориентации (на весь экран).
+<body class="bg-black text-white">
+
+    <!-- Контейнер WebGL -->
+    <div id="canvas-container"></div>
+
+    <!-- Разделитель Cardboard по центру -->
+    <div class="vr-divider"></div>
+
+    <!-- Левый прицел (Gaze) -->
+    <div class="reticle-wrapper reticle-left">
+        <svg class="reticle-ring" viewBox="0 0 44 44">
+            <circle cx="22" cy="22" r="17" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3"></circle>
+            <circle id="ring-left" cx="22" cy="22" r="17" fill="none" stroke="#22d3ee" stroke-width="3"
+                    stroke-linecap="round" stroke-dasharray="106.8" stroke-dashoffset="106.8"></circle>
+        </svg>
+        <div id="dot-left" class="reticle-dot"></div>
+    </div>
+
+    <!-- Правый прицел (Gaze) -->
+    <div class="reticle-wrapper reticle-right">
+        <svg class="reticle-ring" viewBox="0 0 44 44">
+            <circle cx="22" cy="22" r="17" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3"></circle>
+            <circle id="ring-right" cx="22" cy="22" r="17" fill="none" stroke="#22d3ee" stroke-width="3"
+                    stroke-linecap="round" stroke-dasharray="106.8" stroke-dashoffset="106.8"></circle>
+        </svg>
+        <div id="dot-right" class="reticle-dot"></div>
+    </div>
+
+    <!-- Верхняя левая панель: Счёт и отладка гироскопа -->
+    <div class="fixed top-2 left-2 z-30 flex flex-col gap-1 pointer-events-none">
+        <div class="bg-black/60 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 text-xs flex items-center gap-2">
+            <span>Счёт: <strong id="score-val" class="text-cyan-300">0</strong></span>
+            <span class="text-white/30">|</span>
+            <span id="holding-status" class="text-amber-300">Пусто</span>
+        </div>
+        <div id="debug-gyro" class="bg-black/50 rounded-lg px-2 py-0.5 text-[10px] font-mono text-white/70">
+            gyro: off
+        </div>
+    </div>
+
+    <!-- Кнопка калибровки линз (справа сверху) -->
+    <button id="btn-calib" class="fixed top-2 right-2 z-30 bg-black/60 hover:bg-black/80 active:scale-95 backdrop-blur-md border border-white/20 rounded-xl px-3 py-1.5 text-xs font-medium transition">
+        ⚙️ Линзы
+    </button>
+
+    <!-- Выпадающая панель калибровки Cardboard v2 -->
+    <div id="calib-panel" class="hidden fixed top-12 right-2 z-40 w-60 bg-black/85 backdrop-blur-md border border-white/20 rounded-2xl p-3 text-xs space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between font-semibold text-white/90">
+            <span>Cardboard v2 Калибровка</span>
+            <button id="btn-calib-close" class="text-white/50 hover:text-white px-1">✕</button>
+        </div>
+        <label class="block">
+            <div class="flex justify-between mb-1">
+                <span>Искажение линз (k1)</span>
+                <span id="val-k1" class="font-mono text-cyan-300">0.34</span>
+            </div>
+            <input id="slider-k1" type="range" min="0" max="0.60" step="0.01" value="0.34" class="w-full accent-cyan-400">
+        </label>
+        <label class="block">
+            <div class="flex justify-between mb-1">
+                <span>Масштаб (scale)</span>
+                <span id="val-scale" class="font-mono text-cyan-300">0.78</span>
+            </div>
+            <input id="slider-scale" type="range" min="0.55" max="1.15" step="0.01" value="0.78" class="w-full accent-cyan-400">
+        </label>
+        <label class="block">
+            <div class="flex justify-between mb-1">
+                <span>Разнос глаз (IPD)</span>
+                <span id="val-ipd" class="font-mono text-cyan-300">0.032</span>
+            </div>
+            <input id="slider-ipd" type="range" min="0.015" max="0.050" step="0.001" value="0.032" class="w-full accent-cyan-400">
+        </label>
+    </div>
+
+    <!-- Тост-уведомление -->
+    <div id="toast" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 bg-black/75 backdrop-blur-md border border-white/15 rounded-full px-4 py-1.5 text-xs text-white/90 pointer-events-none opacity-0 transition-opacity duration-200">
+        Готово
+    </div>
+
+    <!-- Нижняя панель кнопок -->
+    <div class="fixed bottom-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2">
+        <button id="btn-gyro" class="bg-cyan-500/90 hover:bg-cyan-400 active:scale-95 text-black font-semibold rounded-full px-4 py-1.5 text-xs shadow-lg transition">
+            Включить гироскоп
+        </button>
+        <button id="btn-reset" class="bg-white/15 hover:bg-white/25 active:scale-95 border border-white/20 text-white font-medium rounded-full px-3 py-1.5 text-xs backdrop-blur-md transition">
+            Сброс кубиков
+        </button>
+    </div>
+
+    <!-- Подсказка повернуть телефон горизонтально -->
+    <div id="rotate-overlay" class="fixed inset-0 z-50 bg-black/95 flex-col items-center justify-center p-6 text-center">
+        <div class="text-5xl mb-4 animate-bounce">📱🔄</div>
+        <h2 class="text-lg font-bold mb-2">Поверни iPhone горизонтально</h2>
+        <p class="text-xs text-white/70 max-w-xs">
+            Отключи блокировку ориентации в Пункте управления и вставь телефон боком в VR-шлем.
         </p>
     </div>
 
-    <!-- Контейнер для 3D-сцены -->
-    <div id="canvas-container"></div>
-
-    <!-- Вертикальная линия-разделитель для VR-режима -->
-    <div id="vr-divider"></div>
-
-    <!-- Прицелы для VR-режима (левый и правый глаз) -->
-    <div id="reticle-left" class="reticle-wrapper reticle-left">
-        <svg class="reticle-svg" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3" />
-            <circle class="gaze-progress" cx="22" cy="22" r="16" fill="none" stroke="#22d3ee" stroke-width="3.5"
-                    stroke-linecap="round" stroke-dasharray="100.53" stroke-dashoffset="100.53" />
-        </svg>
-        <div class="reticle-dot"></div>
-    </div>
-    <div id="reticle-right" class="reticle-wrapper reticle-right">
-        <svg class="reticle-svg" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3" />
-            <circle class="gaze-progress" cx="22" cy="22" r="16" fill="none" stroke="#22d3ee" stroke-width="3.5"
-                    stroke-linecap="round" stroke-dasharray="100.53" stroke-dashoffset="100.53" />
-        </svg>
-        <div class="reticle-dot"></div>
-    </div>
-
-    <!-- Верхний HUD: Счёт и статус -->
-    <div class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none gap-2">
-        <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-3 pointer-events-auto">
-            <div class="flex flex-col">
-                <span class="text-[10px] uppercase tracking-wider text-sky-300/80 font-semibold">Счёт</span>
-                <span id="score-display" class="text-2xl font-black text-white leading-none">0</span>
-            </div>
-            <div class="h-7 w-px bg-sky-400/20"></div>
-            <div class="flex flex-col">
-                <span class="text-[10px] uppercase tracking-wider text-sky-300/80 font-semibold">В руках</span>
-                <span id="holding-status" class="text-xs font-bold text-slate-300 leading-tight">Пусто</span>
-            </div>
-        </div>
-
-        <!-- Всплывающая подсказка / статус -->
-        <div id="status-toast" class="glass-panel rounded-2xl px-3.5 py-2 text-xs text-sky-100 font-medium text-center max-w-[55%] transition-opacity duration-300">
-            Наведи точку на кубик
-        </div>
-    </div>
-
-    <!-- Мини-отладка датчиков (для проверки гироскопа на iPhone) -->
-    <div id="debug-gyro" class="fixed top-16 left-3 z-30 glass-panel rounded-xl px-2.5 py-1 text-[10px] font-mono text-cyan-200/90 pointer-events-none hidden">
-        gyro: ожидание...
-    </div>
-
-    <!-- Нижняя панель управления -->
-    <div class="fixed bottom-4 left-3 right-3 z-30 flex flex-wrap items-center justify-center gap-2 pointer-events-none">
-        <button id="btn-gyro" class="neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-400 shadow-lg shadow-cyan-500/30 flex items-center gap-2">
-            <span id="gyro-icon">🧭</span>
-            <span id="gyro-label">Включить гироскоп</span>
-        </button>
-
-        <button id="btn-reset" class="neon-btn pointer-events-auto glass-panel rounded-2xl px-4 py-3 text-sm font-bold text-rose-200 hover:border-rose-400/50 flex items-center gap-1.5">
-            <span>↺</span>
-            <span>Сброс</span>
-        </button>
-    </div>
-
     <script>
-        // --- 1. Инициализация Telegram Mini App (если запущено внутри Telegram) ---
+        // ============================================================
+        // 1. TELEGRAM WEBAPP & FULLSCREEN
+        // ============================================================
         const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
         function enterTelegramFullscreen() {
             if (!tg) return;
             try {
                 tg.ready();
                 tg.expand();
-                const hasVersionCheck = typeof tg.isVersionAtLeast === 'function';
-                if (hasVersionCheck && tg.isVersionAtLeast('7.7') && typeof tg.disableVerticalSwipes === 'function') {
+                const hasVer = typeof tg.isVersionAtLeast === 'function';
+                if (hasVer && tg.isVersionAtLeast('7.7') && typeof tg.disableVerticalSwipes === 'function') {
                     tg.disableVerticalSwipes();
                 }
-                // Нативный полный экран (Telegram Bot API 8.0+)
-                if (hasVersionCheck && tg.isVersionAtLeast('8.0') && typeof tg.requestFullscreen === 'function') {
+                if (hasVer && tg.isVersionAtLeast('8.0') && typeof tg.requestFullscreen === 'function') {
                     tg.requestFullscreen();
                 }
             } catch (e) {
-                console.warn('Telegram fullscreen warning:', e);
+                console.warn('Telegram WebApp fullscreen skip:', e);
             }
         }
-        if (tg) {
-            enterTelegramFullscreen();
-        }
 
-        // --- 2. Глобальные переменные игры ---
+        // ============================================================
+        // 2. ПЕРЕМЕННЫЕ СЦЕНЫ, КАМЕР И ШЕЙДЕРА CARDBOARD V2
+        // ============================================================
         let scene, camera, renderer;
-        let isGyroEnabled = false;
-        let gyroSource = null; // 'telegram' | 'browser' | null
-
-        // Углы обзора (в радианах)
-        let yaw = 0;   // влево / вправо
-        let pitch = -0.15; // вверх / вниз
-        let roll = 0;  // наклон головы
-
-        // Управление мышью/тачем
-        let isDragging = false;
-        let lastPointerX = 0;
-        let lastPointerY = 0;
-
-        // Игровые объекты
-        const cubes = [];
-        let targetZone = null;
-        let targetRingMesh = null;
-        let targetGlowMesh = null;
-        let heldCube = null;
-        let score = 0;
-        const particles = [];
-
-        // Raycaster и Gaze Control
-        const raycaster = new THREE.Raycaster();
-        const centerScreen = new THREE.Vector2(0, 0);
-        let gazedObject = null;
-        let gazeProgress = 0;
-        const GAZE_DURATION = 1.1; // секунды для активации взглядом
-        const CIRCUMFERENCE = 2 * Math.PI * 16; // длина окружности SVG-круга (~100.53)
-
-        // Вспомогательные векторы для физики
-        const GRAVITY = -14.5;
-        const FLOOR_Y = 0.35; // половина высоты кубика (0.7 / 2)
-        const TARGET_POS = new THREE.Vector3(0, 0.02, -5.2);
-        const TARGET_RADIUS = 1.55;
-
-        // Ссылки на DOM-элементы
-        const container = document.getElementById('canvas-container');
-        const reticleLeft = document.getElementById('reticle-left');
-        const reticleRight = document.getElementById('reticle-right');
-        const progressCircles = document.querySelectorAll('.gaze-progress');
-        const scoreDisplay = document.getElementById('score-display');
-        const holdingStatus = document.getElementById('holding-status');
-        const statusToast = document.getElementById('status-toast');
-        const btnGyro = document.getElementById('btn-gyro');
-        const gyroLabel = document.getElementById('gyro-label');
-        const btnReset = document.getElementById('btn-reset');
-        const debugGyro = document.getElementById('debug-gyro');
-
-        // --- 3. Стереоэффект (две камеры с небольшим смещением для Cardboard VR) ---
         let eyeCameraL = null;
         let eyeCameraR = null;
-        const EYE_HALF_SEP = 0.032; // половина межзрачкового расстояния (6.4 см / 2)
+        let EYE_HALF_SEP = 0.032; // Стандарт Google Cardboard v2 (IPD = 64 мм)
         const _eyeOffsetL = new THREE.Vector3();
         const _eyeOffsetR = new THREE.Vector3();
 
-        // Пост-обработка: Cardboard Barrel Distortion под линзы
         let vrRenderTarget = null;
         let postScene = null;
         let postCamera = null;
         let postMaterial = null;
 
+        let cubes = [];
+        let targetZone = null;
+        let targetRing = null;
+        let holdingCube = null;
+        let score = 0;
+
+        // Управление взглядом (Gaze Control)
+        const GAZE_HOLD_TIME = 0.9; // секунды для захвата/броска
+        let gazeTarget = null;
+        let gazeProgress = 0;
+        const RING_CIRCUMFERENCE = 106.8;
+
+        // Управление мышью/тачем (для теста на ПК и без гироскопа)
+        let isDragging = false;
+        let dragStartX = 0, dragStartY = 0;
+        let manualYaw = 0, manualPitch = 0;
+
+        // Гироскоп
+        let gyroEnabled = false;
+        let gyroSource = 'none'; // 'telegram' | 'browser'
+        let gyroPollTimer = null;
+        let tgFallbackTimer = null;
+        let baseAlpha = null;
+        let hasGyroSample = false;
+
+        // Математика кватернионов (стандарт DeviceOrientationControls)
+        const _zee = new THREE.Vector3(0, 0, 1);
+        const _euler = new THREE.Euler();
+        const _q0 = new THREE.Quaternion();
+        const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 по X
+        const _qTarget = new THREE.Quaternion();
+        const _camDir = new THREE.Vector3();
+        const _toObj = new THREE.Vector3();
+
+        // UI ссылки
+        let elScore, elHolding, elDebug, elToast, elBtnGyro;
+        let elRingL, elRingR, elDotL, elDotR;
+        let toastTimer = null;
+
+        function setToast(msg) {
+            if (!elToast) return;
+            elToast.textContent = msg;
+            elToast.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { elToast.style.opacity = '0'; }, 1800);
+        }
+
+        function updateHoldingUI() {
+            if (elHolding) {
+                elHolding.textContent = holdingCube ? 'В руках: кубик' : 'Пусто';
+                elHolding.className = holdingCube ? 'text-emerald-300 font-semibold' : 'text-amber-300';
+            }
+        }
+
+        function updateGyroUI() {
+            if (!elBtnGyro) return;
+            if (gyroEnabled) {
+                elBtnGyro.textContent = 'Гироскоп: ВКЛ';
+                elBtnGyro.className = 'bg-emerald-500/90 hover:bg-emerald-400 active:scale-95 text-black font-semibold rounded-full px-4 py-1.5 text-xs shadow-lg transition';
+            } else {
+                elBtnGyro.textContent = 'Включить гироскоп';
+                elBtnGyro.className = 'bg-cyan-500/90 hover:bg-cyan-400 active:scale-95 text-black font-semibold rounded-full px-4 py-1.5 text-xs shadow-lg transition';
+            }
+        }
+
+        // ============================================================
+        // 3. ИНИЦИАЛИЗАЦИЯ THREE.JS И CARDBOARD V2 SHADER
+        // ============================================================
+        function createRendererSafe(container) {
+            const optsList = [
+                { antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false },
+                { antialias: false, failIfMajorPerformanceCaveat: false }
+            ];
+            let lastErr = null;
+            for (const opts of optsList) {
+                try {
+                    const r = new THREE.WebGLRenderer(opts);
+                    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                    r.setSize(window.innerWidth, window.innerHeight);
+                    r.autoClear = false;
+                    container.appendChild(r.domElement);
+                    return r;
+                } catch (e) {
+                    lastErr = e;
+                }
+            }
+            container.innerHTML = `
+                <div class="w-full h-full flex items-center justify-center p-6 text-center text-white/80">
+                    <div>
+                        <p class="text-base font-bold mb-2">WebGL недоступен в этом окне</p>
+                        <p class="text-xs text-white/60">Открой файл в обычном браузере или в Telegram на iPhone.</p>
+                    </div>
+                </div>`;
+            throw lastErr;
+        }
+
         function initBarrelDistortion() {
             const w = window.innerWidth;
             const h = window.innerHeight;
-            const pr = Math.min(window.devicePixelRatio, 2);
+            const pr = renderer.getPixelRatio();
 
             vrRenderTarget = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
                 minFilter: THREE.LinearFilter,
@@ -294,9 +340,10 @@
             postMaterial = new THREE.ShaderMaterial({
                 uniforms: {
                     tDiffuse: { value: vrRenderTarget.texture },
-                    k1: { value: 0.28 },
-                    k2: { value: 0.08 },
-                    scale: { value: 0.82 }
+                    k1: { value: 0.34 },   // Стандарт Google Cardboard v2
+                    k2: { value: 0.55 },   // Стандарт Google Cardboard v2
+                    scale: { value: 0.78 },
+                    aspect: { value: (w / 2) / h }
                 },
                 vertexShader: `
                     varying vec2 vUv;
@@ -310,6 +357,7 @@
                     uniform float k1;
                     uniform float k2;
                     uniform float scale;
+                    uniform float aspect;
                     varying vec2 vUv;
 
                     void main() {
@@ -318,12 +366,18 @@
                             isRight ? (vUv.x - 0.5) * 2.0 : vUv.x * 2.0,
                             vUv.y
                         );
+
+                        // Компенсация aspect для идеально круглого искажения линз
                         vec2 centered = (uv - 0.5) * 2.0;
+                        centered.x *= aspect;
+
                         float r2 = dot(centered, centered);
                         float r4 = r2 * r2;
 
                         float factor = 1.0 + k1 * r2 + k2 * r4;
                         vec2 distorted = centered * factor / scale;
+                        distorted.x /= aspect;
+
                         vec2 finalUv = distorted * 0.5 + 0.5;
 
                         if (finalUv.x < 0.0 || finalUv.x > 1.0 || finalUv.y < 0.0 || finalUv.y > 1.0) {
@@ -341,394 +395,256 @@
             postScene.add(quad);
         }
 
-        function initScene() {
-            scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x050814);
-            scene.fog = new THREE.FogExp2(0x050814, 0.045);
-
-            camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 100);
-            camera.position.set(0, 1.65, 0); // высота глаз игрока
-            camera.rotation.order = 'YXZ';
-
-            // Две независимые камеры для левого и правого глаза (без багов StereoCamera)
-            eyeCameraL = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
-            eyeCameraR = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
-
-            // Безопасная инициализация WebGLRenderer с откатом (fallback)
-            try {
-                renderer = new THREE.WebGLRenderer({
-                    antialias: true,
-                    powerPreference: 'default',
-                    failIfMajorPerformanceCaveat: false
-                });
-            } catch (e1) {
-                console.warn('WebGLRenderer retry without antialias:', e1);
-                try {
-                    renderer = new THREE.WebGLRenderer({
-                        antialias: false,
-                        preserveDrawingBuffer: false,
-                        failIfMajorPerformanceCaveat: false
-                    });
-                } catch (e2) {
-                    console.error('WebGL не поддерживается в этом окне:', e2);
-                    container.innerHTML = `
-                        <div class="w-full h-full flex items-center justify-center p-6 text-center bg-slate-950 text-slate-100">
-                            <div class="glass-panel rounded-3xl p-6 max-w-md border border-rose-500/30">
-                                <div class="text-4xl mb-3">🥽</div>
-                                <h2 class="text-lg font-bold text-white mb-2">WebGL недоступен в этом предпросмотре</h2>
-                                <p class="text-sm text-slate-300 leading-relaxed mb-4">
-                                    Встроенный браузер ограничил создание 3D-контекста (WebGL). Сама игра полностью рабочая — просто открой этот файл <span class="text-cyan-300 font-semibold">index.html</span> напрямую в Safari/Chrome или залей на GitHub Pages для Telegram.
-                                </p>
-                                <div class="text-xs text-slate-400">
-                                    Подсказка: также проверь, включено ли «Аппаратное ускорение» в настройках браузера.
-                                </div>
-                            </div>
-                        </div>`;
-                    return false;
-                }
-            }
-
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.shadowMap.enabled = true;
-            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-            container.appendChild(renderer.domElement);
-
-            // Инициализируем Cardboard-шейдер искажения под линзы
-            initBarrelDistortion();
-
-            // Освещение
-            const ambientLight = new THREE.AmbientLight(0x88aaff, 0.55);
-            scene.add(ambientLight);
-
-            const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-            dirLight.position.set(5, 10, 4);
-            dirLight.castShadow = true;
-            dirLight.shadow.mapSize.width = 1024;
-            dirLight.shadow.mapSize.height = 1024;
-            scene.add(dirLight);
-
-            const targetPointLight = new THREE.PointLight(0x22d3ee, 2.2, 10);
-            targetPointLight.position.set(TARGET_POS.x, 1.5, TARGET_POS.z);
-            scene.add(targetPointLight);
-
-            // Пол с неоновой сеткой
-            const floorGeo = new THREE.PlaneGeometry(50, 50);
-            const floorMat = new THREE.MeshStandardMaterial({
-                color: 0x0a1026,
-                roughness: 0.85,
-                metalness: 0.2
-            });
-            const floor = new THREE.Mesh(floorGeo, floorMat);
-            floor.rotation.x = -Math.PI / 2;
-            floor.receiveShadow = true;
-            scene.add(floor);
-
-            const gridHelper = new THREE.GridHelper(40, 40, 0x22d3ee, 0x1e293b);
-            gridHelper.position.y = 0.01;
-            gridHelper.material.opacity = 0.45;
-            gridHelper.material.transparent = true;
-            scene.add(gridHelper);
-
-            // Звёздное небо (атмосферные точки)
-            const starGeo = new THREE.BufferGeometry();
-            const starCount = 450;
-            const starPositions = new Float32Array(starCount * 3);
-            for (let i = 0; i < starCount; i++) {
-                const angle = Math.random() * Math.PI * 2;
-                const radius = 15 + Math.random() * 25;
-                starPositions[i * 3] = Math.cos(angle) * radius;
-                starPositions[i * 3 + 1] = 2 + Math.random() * 18;
-                starPositions[i * 3 + 2] = Math.sin(angle) * radius;
-            }
-            starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-            const starMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.14, transparent: true, opacity: 0.8 });
-            scene.add(new THREE.Points(starGeo, starMat));
-
-            // Светящийся круг-мишень
-            createTargetZone();
-
-            // Создаём цветные кубики вокруг игрока
-            spawnCubes();
-
-            // Подписка на события
-            setupEvents();
-            return true;
-        }
-
         function createTargetZone() {
-            const group = new THREE.Group();
-            group.position.copy(TARGET_POS);
+            targetZone = new THREE.Group();
+            targetZone.position.set(0, 0.02, -4.2);
 
-            // Внешнее неоновое кольцо
-            const ringGeo = new THREE.TorusGeometry(TARGET_RADIUS, 0.07, 16, 48);
-            const ringMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-            targetRingMesh = new THREE.Mesh(ringGeo, ringMat);
-            targetRingMesh.rotation.x = Math.PI / 2;
-            targetRingMesh.position.y = 0.05;
-            group.add(targetRingMesh);
-
-            // Внутренний светящийся диск (для raycast при взгляде на мишень)
-            const discGeo = new THREE.CircleGeometry(TARGET_RADIUS, 40);
-            const discMat = new THREE.MeshBasicMaterial({
-                color: 0x06b6d4,
+            const innerGeo = new THREE.CircleGeometry(1.15, 48);
+            const innerMat = new THREE.MeshBasicMaterial({
+                color: 0x0ea5e9,
                 transparent: true,
-                opacity: 0.22,
+                opacity: 0.25,
                 side: THREE.DoubleSide
             });
-            targetGlowMesh = new THREE.Mesh(discGeo, discMat);
-            targetGlowMesh.rotation.x = -Math.PI / 2;
-            targetGlowMesh.position.y = 0.03;
-            targetGlowMesh.userData = { type: 'target' };
-            group.add(targetGlowMesh);
+            const inner = new THREE.Mesh(innerGeo, innerMat);
+            inner.rotation.x = -Math.PI / 2;
+            targetZone.add(inner);
 
-            // Вертикальный «луч» над мишенью для заметности
-            const beamGeo = new THREE.CylinderGeometry(TARGET_RADIUS * 0.98, TARGET_RADIUS * 0.98, 2.2, 32, 1, true);
-            const beamMat = new THREE.MeshBasicMaterial({
-                color: 0x22d3ee,
-                transparent: true,
-                opacity: 0.06,
-                side: THREE.DoubleSide,
-                depthWrite: false
+            const ringGeo = new THREE.RingGeometry(1.05, 1.22, 48);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                side: THREE.DoubleSide
             });
-            const beam = new THREE.Mesh(beamGeo, beamMat);
-            beam.position.y = 1.1;
-            group.add(beam);
+            targetRing = new THREE.Mesh(ringGeo, ringMat);
+            targetRing.rotation.x = -Math.PI / 2;
+            targetZone.add(targetRing);
 
-            scene.add(group);
-            targetZone = group;
+            scene.add(targetZone);
         }
 
         function spawnCubes() {
-            // Удаляем старые кубики, если есть
-            cubes.forEach(c => scene.remove(c.mesh));
-            cubes.length = 0;
-            heldCube = null;
+            // Удаляем старые кубики
+            for (const c of cubes) {
+                scene.remove(c.mesh);
+            }
+            cubes = [];
+            holdingCube = null;
             updateHoldingUI();
 
-            const colors = [0xff4d6d, 0xfbbf24, 0x34d399, 0xa855f7, 0x38bdf8, 0xf97316, 0xe879f9];
-            const cubeCount = 7;
+            const palette = [0xef4444, 0x22c55e, 0xeab308, 0xa855f7, 0xf97316, 0xec4899];
+            const spots = [
+                [-1.8, 0.35, -2.5],
+                [1.8, 0.35, -2.5],
+                [-2.4, 0.35, -1.2],
+                [2.4, 0.35, -1.2],
+                [-1.1, 0.35, -2.9],
+                [1.1, 0.35, -2.9]
+            ];
 
-            for (let i = 0; i < cubeCount; i++) {
-                // Расставляем кубики полукругом и сбоку от игрока
-                const angle = (i / (cubeCount - 1)) * Math.PI * 1.45 - Math.PI * 0.725;
-                const dist = 3.1 + (i % 2) * 0.55;
-                const x = Math.sin(angle) * dist;
-                const z = Math.cos(angle) * -dist;
-
-                // Не ставим кубик прямо внутрь мишени
-                const safeX = (Math.abs(x) < 1.3 && z < -3.0) ? x + (x >= 0 ? 1.8 : -1.8) : x;
-
-                const geo = new THREE.BoxGeometry(0.7, 0.7, 0.7);
+            spots.forEach((pos, i) => {
+                const geo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
                 const mat = new THREE.MeshStandardMaterial({
-                    color: colors[i % colors.length],
-                    emissive: colors[i % colors.length],
-                    emissiveIntensity: 0.18,
-                    roughness: 0.3,
+                    color: palette[i % palette.length],
+                    roughness: 0.35,
                     metalness: 0.15
                 });
-
                 const mesh = new THREE.Mesh(geo, mat);
-                mesh.position.set(safeX, FLOOR_Y, z);
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-
-                // Неоновая обводка рёбер
-                const edges = new THREE.EdgesGeometry(geo);
-                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
-                mesh.add(new THREE.LineSegments(edges, lineMat));
-
-                const cubeData = {
-                    mesh,
-                    color: colors[i % colors.length],
-                    velocity: new THREE.Vector3(),
-                    angularVel: new THREE.Vector3(),
-                    state: 'idle', // 'idle' | 'held' | 'flying' | 'scored'
-                    initialPos: new THREE.Vector3(safeX, FLOOR_Y, z)
-                };
-                mesh.userData = { type: 'cube', cubeData };
-
+                mesh.position.set(pos[0], pos[1], pos[2]);
                 scene.add(mesh);
-                cubes.push(cubeData);
-            }
+
+                cubes.push({
+                    mesh,
+                    vel: new THREE.Vector3(),
+                    inFlight: false,
+                    scored: false,
+                    rotSpeed: new THREE.Vector3(Math.random() * 2, Math.random() * 2, Math.random() * 2)
+                });
+            });
         }
 
-        // Частицы при попадании в цель
-        function spawnBurst(pos, colorHex) {
-            const geo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
-            const mat = new THREE.MeshBasicMaterial({ color: colorHex });
-            for (let i = 0; i < 16; i++) {
-                const p = new THREE.Mesh(geo, mat);
-                p.position.copy(pos);
-                p.position.y += 0.3;
-                const vel = new THREE.Vector3(
-                    (Math.random() - 0.5) * 6,
-                    2.5 + Math.random() * 4.5,
-                    (Math.random() - 0.5) * 6
-                );
+        function initScene() {
+            const container = document.getElementById('canvas-container');
+            renderer = createRendererSafe(container);
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b1220);
+            scene.fog = new THREE.Fog(0x0b1220, 8, 28);
+
+            // Голова игрока на высоте 1.65м
+            camera = new THREE.PerspectiveCamera(80, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.65, 0.8);
+
+            // Две независимые камеры для левого и правого глаза (FOV 80° — Cardboard v2)
+            eyeCameraL = new THREE.PerspectiveCamera(80, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
+            eyeCameraR = new THREE.PerspectiveCamera(80, (window.innerWidth / 2) / window.innerHeight, 0.1, 100);
+
+            // Свет
+            const ambient = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambient);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+            dirLight.position.set(4, 10, 5);
+            scene.add(dirLight);
+
+            // Пол + сетка для ощущения пространства в VR
+            const floorGeo = new THREE.PlaneGeometry(40, 40);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const grid = new THREE.GridHelper(40, 40, 0x1e3a5f, 0x1f2937);
+            grid.position.y = 0.01;
+            scene.add(grid);
+
+            // Ориентиры вокруг (колонны), чтобы легко ощущать поворот на 360°
+            const pillarGeo = new THREE.CylinderGeometry(0.18, 0.18, 3.2, 12);
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+            for (let i = 0; i < 8; i++) {
+                const ang = (i / 8) * Math.PI * 2;
+                const p = new THREE.Mesh(pillarGeo, pillarMat);
+                p.position.set(Math.cos(ang) * 7.5, 1.6, Math.sin(ang) * 7.5);
                 scene.add(p);
-                particles.push({ mesh: p, vel, life: 1.0 });
             }
+
+            createTargetZone();
+            spawnCubes();
+            initBarrelDistortion();
         }
 
-        // --- 4. Управление камерой: мышь/тач + гироскоп Telegram / iOS ---
-        function setupEvents() {
-            window.addEventListener('resize', onWindowResize);
-
-            // Мышь и тач для теста без шлема
-            const dom = renderer.domElement;
-            dom.addEventListener('pointerdown', (e) => {
-                isDragging = true;
-                lastPointerX = e.clientX;
-                lastPointerY = e.clientY;
-            });
-            window.addEventListener('pointermove', (e) => {
-                if (!isDragging || isGyroEnabled) return;
-                const dx = e.clientX - lastPointerX;
-                const dy = e.clientY - lastPointerY;
-                lastPointerX = e.clientX;
-                lastPointerY = e.clientY;
-
-                yaw -= dx * 0.0045;
-                pitch -= dy * 0.0045;
-                pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
-            });
-            window.addEventListener('pointerup', () => { isDragging = false; });
-            window.addEventListener('pointercancel', () => { isDragging = false; });
-
-            // Кнопка включения гироскопа
-            btnGyro.addEventListener('click', toggleGyroscope);
-
-            // Кнопка сброса
-            btnReset.addEventListener('click', () => {
-                score = 0;
-                scoreDisplay.textContent = '0';
-                spawnCubes();
-                setToast('Кубики возвращены на место!');
-            });
-        }
-
-        function onWindowResize() {
-            const w = window.innerWidth;
-            const h = window.innerHeight;
-            const pr = Math.min(window.devicePixelRatio, 2);
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h);
-            if (vrRenderTarget) {
-                vrRenderTarget.setSize(Math.floor(w * pr), Math.floor(h * pr));
-            }
-        }
-
-        // --- Кватернионная система обзора 360° ---
-        let hasGyroQuaternion = false;
-        const targetQuaternion = new THREE.Quaternion();
-        const _zee = new THREE.Vector3(0, 0, 1);
-        const _euler = new THREE.Euler();
-        const _q0 = new THREE.Quaternion();
-        const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 вокруг X
-        let screenOrient = 0;
-
-        function updateScreenOrient() {
+        // ============================================================
+        // 4. ГИРОСКОП (TELEGRAM + БРАУЗЕРНЫЙ ФОЛБЭК)
+        // ============================================================
+        function getScreenOrientationRad() {
+            let angle = 0;
             if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
-                screenOrient = THREE.MathUtils.degToRad(window.screen.orientation.angle);
+                angle = window.screen.orientation.angle;
             } else if (typeof window.orientation === 'number') {
-                screenOrient = THREE.MathUtils.degToRad(window.orientation);
-            } else {
-                screenOrient = 0;
+                angle = window.orientation;
             }
-        }
-        window.addEventListener('orientationchange', updateScreenOrient);
-        updateScreenOrient();
-
-        function applyOrientationAngles(alpha, beta, gamma, isRadians) {
-            if (alpha == null || beta == null || gamma == null) return;
-            const a = isRadians ? alpha : THREE.MathUtils.degToRad(alpha);
-            const b = isRadians ? beta : THREE.MathUtils.degToRad(beta);
-            const g = isRadians ? gamma : THREE.MathUtils.degToRad(gamma);
-
-            _euler.set(b, a, -g, 'YXZ');
-            targetQuaternion.setFromEuler(_euler);
-            targetQuaternion.multiply(_q1);
-            targetQuaternion.multiply(_q0.setFromAxisAngle(_zee, -screenOrient));
-            hasGyroQuaternion = true;
-
-            if (debugGyro && !debugGyro.classList.contains('hidden')) {
-                const mode = isRadians ? 'rad' : 'deg';
-                debugGyro.textContent = `${gyroSource} (${mode}) | a:${a.toFixed(2)} b:${b.toFixed(2)} g:${g.toFixed(2)}`;
-            }
+            return THREE.MathUtils.degToRad(angle);
         }
 
-        function onBrowserDeviceOrientation(e) {
-            if (!isGyroEnabled || gyroSource !== 'browser') return;
-            applyOrientationAngles(e.alpha, e.beta, e.gamma, false);
+        function applyOrientationAngles(alphaRaw, betaRaw, gammaRaw, sourceLabel) {
+            if (alphaRaw == null || betaRaw == null || gammaRaw == null) return;
+            // Автоопределение: радианы (Telegram) или градусы (браузер)
+            const isRad = (Math.abs(alphaRaw) <= Math.PI * 2.1 && Math.abs(betaRaw) <= Math.PI * 1.1 && Math.abs(gammaRaw) <= Math.PI * 1.1 && sourceLabel === 'telegram');
+            const alpha = isRad ? alphaRaw : THREE.MathUtils.degToRad(alphaRaw);
+            const beta = isRad ? betaRaw : THREE.MathUtils.degToRad(betaRaw);
+            const gamma = isRad ? gammaRaw : THREE.MathUtils.degToRad(gammaRaw);
+
+            if (baseAlpha === null) baseAlpha = alpha;
+            hasGyroSample = true;
+
+            const orient = getScreenOrientationRad();
+            // Стандартная формула THREE.DeviceOrientationControls
+            _euler.set(beta, alpha - baseAlpha, -gamma, 'YXZ');
+            _qTarget.setFromEuler(_euler);
+            _qTarget.multiply(_q1);
+            _qTarget.multiply(_q0.setFromAxisAngle(_zee, -orient));
+
+            camera.quaternion.slerp(_qTarget, 0.35);
+
+            if (elDebug) {
+                elDebug.textContent = `${sourceLabel} (${isRad ? 'rad' : 'deg'}) | a:${alpha.toFixed(2)} b:${beta.toFixed(2)} g:${gamma.toFixed(2)}`;
+            }
+        }
+
+        function onBrowserOrientation(e) {
+            if (!gyroEnabled) return;
+            if (e.alpha == null && e.beta == null && e.gamma == null) return;
+            gyroSource = 'browser';
+            applyOrientationAngles(e.alpha || 0, e.beta || 0, e.gamma || 0, 'browser');
         }
 
         function requestBrowserGyro() {
-            if (typeof DeviceOrientationEvent === 'undefined') {
-                setToast('Гироскоп не поддерживается этим устройством');
-                return;
-            }
-            const startListen = () => {
-                gyroSource = 'browser';
-                isGyroEnabled = true;
-                window.addEventListener('deviceorientation', onBrowserDeviceOrientation);
-                updateGyroUI(true);
-                debugGyro.classList.remove('hidden');
-                setToast('Гироскоп включён (браузер)');
-            };
-            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
                 DeviceOrientationEvent.requestPermission()
                     .then(state => {
-                        if (state === 'granted') startListen();
-                        else setToast('Доступ к гироскопу запрещён');
+                        if (state === 'granted') {
+                            window.addEventListener('deviceorientation', onBrowserOrientation, true);
+                            gyroEnabled = true;
+                            gyroSource = 'browser';
+                            updateGyroUI();
+                            setToast('Гироскоп iOS включён');
+                        } else {
+                            setToast('Доступ к гироскопу отклонён');
+                        }
                     })
-                    .catch(err => {
-                        console.warn('Gyro permission error:', err);
-                        setToast('Ошибка доступа к гироскопу');
+                    .catch(() => {
+                        setToast('Ошибка запроса гироскопа');
                     });
+            } else if (typeof DeviceOrientationEvent !== 'undefined') {
+                window.addEventListener('deviceorientation', onBrowserOrientation, true);
+                gyroEnabled = true;
+                gyroSource = 'browser';
+                updateGyroUI();
+                setToast('Гироскоп включён');
             } else {
-                startListen();
+                setToast('Гироскоп не поддерживается');
             }
         }
 
+        function stopGyroscope() {
+            gyroEnabled = false;
+            gyroSource = 'none';
+            hasGyroSample = false;
+            baseAlpha = null;
+            clearInterval(gyroPollTimer);
+            clearTimeout(tgFallbackTimer);
+            window.removeEventListener('deviceorientation', onBrowserOrientation, true);
+            if (tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.stop === 'function') {
+                try { tg.DeviceOrientation.stop(); } catch (e) {}
+            }
+            if (elDebug) elDebug.textContent = 'gyro: off';
+            updateGyroUI();
+        }
+
         function toggleGyroscope() {
-            if (isGyroEnabled) {
+            enterTelegramFullscreen();
+            if (gyroEnabled) {
                 stopGyroscope();
+                setToast('Гироскоп выключен');
                 return;
             }
-            enterTelegramFullscreen();
-            debugGyro.classList.remove('hidden');
-            debugGyro.textContent = 'gyro: запуск...';
+
+            if (elDebug) elDebug.textContent = 'gyro: запуск...';
 
             if (tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.start === 'function') {
-                let answered = false;
-                const fallbackTimer = setTimeout(() => {
-                    if (!answered) {
-                        answered = true;
-                        debugGyro.textContent = 'gyro: Telegram молчит -> browser';
+                let resolved = false;
+                // Если Telegram не ответил за 600мс — переключаемся на браузерный датчик
+                tgFallbackTimer = setTimeout(() => {
+                    if (!resolved) {
+                        resolved = true;
                         requestBrowserGyro();
                     }
                 }, 600);
 
                 try {
                     tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false }, (started) => {
-                        if (answered) return;
-                        answered = true;
-                        clearTimeout(fallbackTimer);
+                        if (resolved) return;
+                        resolved = true;
+                        clearTimeout(tgFallbackTimer);
                         if (started) {
+                            gyroEnabled = true;
                             gyroSource = 'telegram';
-                            isGyroEnabled = true;
-                            updateGyroUI(true);
-                            setToast('Гироскоп включён (Telegram)');
+                            baseAlpha = null;
+                            updateGyroUI();
+                            setToast('Telegram гироскоп включён');
+                            clearInterval(gyroPollTimer);
+                            gyroPollTimer = setInterval(() => {
+                                if (!gyroEnabled || gyroSource !== 'telegram') return;
+                                const d = tg.DeviceOrientation;
+                                applyOrientationAngles(d.alpha, d.beta, d.gamma, 'telegram');
+                            }, 16);
                         } else {
                             requestBrowserGyro();
                         }
                     });
                 } catch (e) {
-                    if (!answered) {
-                        answered = true;
-                        clearTimeout(fallbackTimer);
+                    if (!resolved) {
+                        resolved = true;
+                        clearTimeout(tgFallbackTimer);
                         requestBrowserGyro();
                     }
                 }
@@ -737,334 +653,283 @@
             }
         }
 
-        function stopGyroscope() {
-            if (gyroSource === 'telegram' && tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.stop === 'function') {
-                try { tg.DeviceOrientation.stop(); } catch (e) {}
-            }
-            if (gyroSource === 'browser') {
-                window.removeEventListener('deviceorientation', onBrowserDeviceOrientation);
-            }
-            isGyroEnabled = false;
-            gyroSource = null;
-            updateGyroUI(false);
-            setToast('Гироскоп выключен (управление мышью/тачем)');
+        // ============================================================
+        // 5. GAZE CONTROL (МАГНИТНЫЙ ПРИЦЕЛ ВЗГЛЯДОМ)
+        // ============================================================
+        function setReticleProgress(progress, active) {
+            const offset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, progress)));
+            if (elRingL) elRingL.style.strokeDashoffset = offset;
+            if (elRingR) elRingR.style.strokeDashoffset = offset;
+            if (elDotL) elDotL.classList.toggle('active', active);
+            if (elDotR) elDotR.classList.toggle('active', active);
         }
 
-        function updateGyroUI(active) {
-            if (active) {
-                gyroLabel.textContent = 'Гироскоп: ВКЛ';
-                btnGyro.className = 'neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 shadow-lg shadow-emerald-500/30 flex items-center gap-2';
-            } else {
-                gyroLabel.textContent = 'Включить гироскоп';
-                btnGyro.className = 'neon-btn pointer-events-auto rounded-2xl px-4 py-3 text-sm font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-400 shadow-lg shadow-cyan-500/30 flex items-center gap-2';
-            }
-        }
+        function throwHeldCube() {
+            if (!holdingCube) return;
+            const c = holdingCube;
+            holdingCube = null;
+            updateHoldingUI();
 
-        function updateHoldingUI() {
-            if (heldCube) {
-                holdingStatus.textContent = 'Кубик взят!';
-                holdingStatus.className = 'text-xs font-bold text-cyan-300 leading-tight';
-            } else {
-                holdingStatus.textContent = 'Пусто';
-                holdingStatus.className = 'text-xs font-bold text-slate-300 leading-tight';
-            }
-        }
-
-        let toastTimer = null;
-        function setToast(msg) {
-            statusToast.textContent = msg;
-            statusToast.style.opacity = '1';
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => {
-                statusToast.style.opacity = '0.75';
-            }, 3000);
-        }
-
-        // --- 5. Логика взглядового прицела (Gaze Control) ---
-        const _lookDir = new THREE.Vector3();
-        const _toObj = new THREE.Vector3();
-
-        function findBestGazeTarget(candidates) {
-            // Сначала пробуем точный raycast прямо из центра взгляда
-            camera.getWorldDirection(_lookDir);
-            raycaster.set(camera.position, _lookDir);
-            const hits = raycaster.intersectObjects(candidates, false);
-            if (hits.length > 0) return hits[0].object;
-
-            // Если чуть промахнулись в VR-шлеме — «магнитное» прицеливание по углу
-            let bestObj = null;
-            let bestAngle = 0.24; // ~14 градусов допуск
-            for (let i = 0; i < candidates.length; i++) {
-                const obj = candidates[i];
-                const worldPos = new THREE.Vector3();
-                obj.getWorldPosition(worldPos);
-                _toObj.subVectors(worldPos, camera.position).normalize();
-                const dot = Math.max(-1, Math.min(1, _lookDir.dot(_toObj)));
-                const angle = Math.acos(dot);
-                if (angle < bestAngle) {
-                    bestAngle = angle;
-                    bestObj = obj;
-                }
-            }
-            return bestObj;
+            c.inFlight = true;
+            // Бросок прямо в сторону круга с небольшой дугой
+            const toTarget = new THREE.Vector3().subVectors(targetZone.position, c.mesh.position);
+            toTarget.y = 0;
+            const dist = toTarget.length();
+            toTarget.normalize();
+            const speed = Math.max(3.5, dist * 1.15);
+            c.vel.set(toTarget.x * speed, 3.8, toTarget.z * speed);
+            setToast('Бросок!');
         }
 
         function updateGaze(dt) {
-            // Что можно «увидеть» взглядом сейчас:
-            const candidates = [];
-            if (!heldCube) {
-                cubes.forEach(c => {
-                    if (c.state === 'idle') candidates.push(c.mesh);
-                });
+            camera.getWorldDirection(_camDir).normalize();
+            let candidate = null;
+            let bestAngle = 0.22; // ~12.5° магнитный захват
+
+            if (!holdingCube) {
+                for (const c of cubes) {
+                    if (c.inFlight || c.scored) continue;
+                    _toObj.subVectors(c.mesh.position, camera.position).normalize();
+                    const ang = Math.acos(THREE.MathUtils.clamp(_camDir.dot(_toObj), -1, 1));
+                    if (ang < bestAngle) {
+                        bestAngle = ang;
+                        candidate = { type: 'cube', obj: c };
+                    }
+                }
             } else {
-                candidates.push(targetGlowMesh);
+                _toObj.subVectors(targetZone.position, camera.position).normalize();
+                const ang = Math.acos(THREE.MathUtils.clamp(_camDir.dot(_toObj), -1, 1));
+                if (ang < 0.28) {
+                    candidate = { type: 'target', obj: targetZone };
+                }
             }
 
-            const hitObj = findBestGazeTarget(candidates);
-
-            if (hitObj) {
-                if (gazedObject !== hitObj) {
-                    gazedObject = hitObj;
-                    gazeProgress = 0;
-                }
-                gazeProgress += dt / GAZE_DURATION;
-
-                // Визуальная подсветка прицела
-                setReticleActive(true, Math.min(gazeProgress, 1));
-
+            if (candidate && gazeTarget && candidate.obj === gazeTarget.obj) {
+                gazeProgress += dt / GAZE_HOLD_TIME;
+                setReticleProgress(gazeProgress, true);
                 if (gazeProgress >= 1) {
-                    triggerGazeAction(hitObj);
-                    gazedObject = null;
+                    if (candidate.type === 'cube') {
+                        holdingCube = candidate.obj;
+                        updateHoldingUI();
+                        setToast('Кубик взят! Посмотри на круг');
+                    } else if (candidate.type === 'target') {
+                        throwHeldCube();
+                    }
                     gazeProgress = 0;
-                    setReticleActive(false, 0);
+                    gazeTarget = null;
+                    setReticleProgress(0, false);
                 }
             } else {
-                gazedObject = null;
-                gazeProgress = Math.max(0, gazeProgress - dt * 2.5);
-                setReticleActive(false, gazeProgress);
+                gazeTarget = candidate;
+                gazeProgress = 0;
+                setReticleProgress(0, Boolean(candidate));
             }
         }
 
-        function setReticleActive(active, progress) {
-            const offset = CIRCUMFERENCE * (1 - progress);
-            progressCircles.forEach(circle => {
-                circle.style.strokeDashoffset = offset.toFixed(2);
-            });
-            [reticleLeft, reticleRight].forEach(el => {
-                if (active) el.classList.add('reticle-active');
-                else el.classList.remove('reticle-active');
-            });
-        }
-
-        function triggerGazeAction(hitObj) {
-            if (hitObj.userData.type === 'cube' && !heldCube) {
-                // Подбираем кубик
-                const cubeData = hitObj.userData.cubeData;
-                cubeData.state = 'held';
-                heldCube = cubeData;
-                updateHoldingUI();
-                setToast('Отлично! Теперь посмотри на синий круг');
-                if (tg && tg.HapticFeedback) {
-                    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-                }
-            } else if (hitObj.userData.type === 'target' && heldCube) {
-                // Бросаем кубик в сторону мишени с баллистической дугой
-                const cubeData = heldCube;
-                heldCube = null;
-                cubeData.state = 'flying';
-
-                const startPos = cubeData.mesh.position.clone();
-                const goalPos = TARGET_POS.clone();
-                goalPos.x += (Math.random() - 0.5) * 0.45;
-                goalPos.z += (Math.random() - 0.5) * 0.45;
-                goalPos.y = FLOOR_Y;
-
-                // Время полёта
-                const flightTime = 0.72;
-                const vx = (goalPos.x - startPos.x) / flightTime;
-                const vz = (goalPos.z - startPos.z) / flightTime;
-                const vy = (goalPos.y - startPos.y - 0.5 * GRAVITY * flightTime * flightTime) / flightTime;
-
-                cubeData.velocity.set(vx, vy, vz);
-                cubeData.angularVel.set(
-                    (Math.random() - 0.5) * 8,
-                    (Math.random() - 0.5) * 8,
-                    (Math.random() - 0.5) * 8
-                );
-
-                updateHoldingUI();
-                setToast('Бросок!');
-            }
-        }
-
-        // --- 6. Обновление физики кубиков и частиц ---
-        function updatePhysics(dt, time) {
-            // Если кубик в руках — плавно держим его перед камерой
-            if (heldCube) {
-                const forward = new THREE.Vector3(0, -0.28, -1.65);
-                forward.applyQuaternion(camera.quaternion);
-                const targetHoldPos = camera.position.clone().add(forward);
-                heldCube.mesh.position.lerp(targetHoldPos, Math.min(1, dt * 10));
-                heldCube.mesh.rotation.y += dt * 1.4;
-                heldCube.mesh.rotation.x += dt * 0.7;
+        // ============================================================
+        // 6. ФИЗИКА КУБИКОВ И ГЛАВНЫЙ ЦИКЛ
+        // ============================================================
+        function updatePhysics(dt) {
+            // Если кубик в руках — держим его перед взглядом
+            if (holdingCube) {
+                camera.getWorldDirection(_camDir).normalize();
+                holdingCube.mesh.position.copy(camera.position)
+                    .addScaledVector(_camDir, 1.35)
+                    .add(new THREE.Vector3(0, -0.25, 0));
+                holdingCube.mesh.rotation.x += dt * 1.2;
+                holdingCube.mesh.rotation.y += dt * 1.6;
             }
 
-            // Полёт и отскок кубиков
-            cubes.forEach(c => {
-                if (c.state === 'idle') {
-                    // Лёгкое «парение» для красоты
-                    c.mesh.position.y = FLOOR_Y + Math.sin(time * 2 + c.initialPos.x) * 0.05;
-                    c.mesh.rotation.y += dt * 0.4;
-                } else if (c.state === 'flying') {
-                    c.velocity.y += GRAVITY * dt;
-                    c.mesh.position.addScaledVector(c.velocity, dt);
-                    c.mesh.rotation.x += c.angularVel.x * dt;
-                    c.mesh.rotation.y += c.angularVel.y * dt;
-                    c.mesh.rotation.z += c.angularVel.z * dt;
+            for (const c of cubes) {
+                if (!c.inFlight) continue;
+                c.vel.y -= 9.8 * dt; // гравитация
+                c.mesh.position.addScaledVector(c.vel, dt);
+                c.mesh.rotation.x += c.rotSpeed.x * dt;
+                c.mesh.rotation.y += c.rotSpeed.y * dt;
 
-                    // Столкновение с полом
-                    if (c.mesh.position.y <= FLOOR_Y) {
-                        c.mesh.position.y = FLOOR_Y;
-                        c.velocity.y *= -0.45; // отскок
-                        c.velocity.x *= 0.65;
-                        c.velocity.z *= 0.65;
-                        c.angularVel.multiplyScalar(0.6);
-
-                        // Проверяем, попал ли кубик в круг-мишень
-                        const dx = c.mesh.position.x - TARGET_POS.x;
-                        const dz = c.mesh.position.z - TARGET_POS.z;
-                        const dist = Math.hypot(dx, dz);
-
-                        if (dist <= TARGET_RADIUS + 0.3 && c.state === 'flying' && Math.abs(c.velocity.y) < 1.2) {
-                            c.state = 'scored';
+                // Столкновение с полом
+                if (c.mesh.position.y <= 0.28) {
+                    c.mesh.position.y = 0.28;
+                    if (Math.abs(c.vel.y) > 1.2) {
+                        c.vel.y = -c.vel.y * 0.4;
+                        c.vel.x *= 0.72;
+                        c.vel.z *= 0.72;
+                    } else {
+                        c.inFlight = false;
+                        c.vel.set(0, 0, 0);
+                        // Проверка попадания в круг
+                        const dx = c.mesh.position.x - targetZone.position.x;
+                        const dz = c.mesh.position.z - targetZone.position.z;
+                        if (Math.hypot(dx, dz) <= 1.25 && !c.scored) {
+                            c.scored = true;
                             score += 1;
-                            scoreDisplay.textContent = String(score);
-                            spawnBurst(c.mesh.position, c.color);
-                            setToast(`Попадание! Всего: ${score}`);
-                            if (tg && tg.HapticFeedback) {
-                                try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
-                            }
-                            // Если все кубики заброшены — предлагаем сброс
-                            const remaining = cubes.filter(x => x.state === 'idle').length;
-                            if (remaining === 0 && !heldCube) {
-                                setTimeout(() => {
-                                    setToast('Все кубики в круге! Нажми «Сброс»');
-                                }, 1200);
-                            }
+                            if (elScore) elScore.textContent = String(score);
+                            setToast('Попадание! +1');
                         }
                     }
                 }
-            });
-
-            // Пульсация кольца-мишени
-            if (targetRingMesh && targetGlowMesh) {
-                const pulse = 1 + Math.sin(time * 3.5) * 0.04;
-                targetRingMesh.scale.set(pulse, pulse, 1);
-                targetGlowMesh.material.opacity = heldCube ? 0.38 : 0.2;
-            }
-
-            // Частицы
-            for (let i = particles.length - 1; i >= 0; i--) {
-                const p = particles[i];
-                p.vel.y += GRAVITY * 0.8 * dt;
-                p.mesh.position.addScaledVector(p.vel, dt);
-                p.life -= dt * 1.1;
-                p.mesh.scale.setScalar(Math.max(0.01, p.life));
-                if (p.life <= 0) {
-                    scene.remove(p.mesh);
-                    particles.splice(i, 1);
-                }
             }
         }
 
-        // --- 7. Главный цикл рендеринга ---
-        const clock = new THREE.Clock();
-
-        function animate() {
-            requestAnimationFrame(animate);
-
-            const dt = Math.min(clock.getDelta(), 0.05);
-            const elapsed = clock.elapsedTime;
-
-            // Обновляем углы из Telegram DeviceOrientation, если активно (Telegram отдаёт РАДИАНЫ!)
-            if (isGyroEnabled && gyroSource === 'telegram' && tg && tg.DeviceOrientation && tg.DeviceOrientation.isStarted) {
-                const { alpha, beta, gamma } = tg.DeviceOrientation;
-                applyOrientationAngles(alpha, beta, gamma, true);
+        function onWindowResize() {
+            if (!renderer || !camera) return;
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const pr = Math.min(window.devicePixelRatio || 1, 2);
+            renderer.setPixelRatio(pr);
+            renderer.setSize(w, h);
+            camera.aspect = (w / 2) / h;
+            camera.updateProjectionMatrix();
+            if (eyeCameraL && eyeCameraR) {
+                eyeCameraL.aspect = (w / 2) / h;
+                eyeCameraL.updateProjectionMatrix();
+                eyeCameraR.aspect = (w / 2) / h;
+                eyeCameraR.updateProjectionMatrix();
             }
+            if (vrRenderTarget) {
+                vrRenderTarget.setSize(Math.floor(w * pr), Math.floor(h * pr));
+            }
+            if (postMaterial && postMaterial.uniforms.aspect) {
+                postMaterial.uniforms.aspect.value = (w / 2) / h;
+            }
+        }
 
-            // Применяем поворот головы к камере
-            if (isGyroEnabled && hasGyroQuaternion) {
-                // Плавная интерполяция кватерниона для 360° VR-обзора без рывков
-                camera.quaternion.slerp(targetQuaternion, 0.35);
-            } else {
-                camera.rotation.set(pitch, yaw, roll, 'YXZ');
+        let lastTime = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            if (!gyroEnabled || !hasGyroSample) {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.set(manualPitch, manualYaw, 0);
             }
             camera.updateMatrixWorld(true);
 
-            // Обновляем прицел и физику
+            // Пульсация кольца мишени
+            if (targetRing) {
+                const s = 1 + Math.sin(now * 0.004) * 0.04;
+                targetRing.scale.set(s, s, 1);
+            }
+
             updateGaze(dt);
-            updatePhysics(dt, elapsed);
+            updatePhysics(dt);
 
-            // Рендер всегда в VR-режиме (два глаза) с бочкообразным искажением под линзы
-            const w = window.innerWidth;
-            const h = window.innerHeight;
-            const pr = Math.min(window.devicePixelRatio, 2);
-            const rtW = Math.floor(w * pr);
-            const rtH = Math.floor(h * pr);
-            const halfW = rtW / 2;
-            const eyeAspect = (w / 2) / h;
-
-            // Вычисляем смещение левого и правого глаза относительно текущего поворота головы
+            // Синхронизируем левый и правый глаза с основной камерой
             _eyeOffsetL.set(-EYE_HALF_SEP, 0, 0).applyQuaternion(camera.quaternion);
             _eyeOffsetR.set(EYE_HALF_SEP, 0, 0).applyQuaternion(camera.quaternion);
 
             eyeCameraL.position.copy(camera.position).add(_eyeOffsetL);
             eyeCameraL.quaternion.copy(camera.quaternion);
-            eyeCameraL.aspect = eyeAspect;
-            eyeCameraL.updateProjectionMatrix();
+            eyeCameraL.updateMatrixWorld(true);
 
             eyeCameraR.position.copy(camera.position).add(_eyeOffsetR);
             eyeCameraR.quaternion.copy(camera.quaternion);
-            eyeCameraR.aspect = eyeAspect;
-            eyeCameraR.updateProjectionMatrix();
+            eyeCameraR.updateMatrixWorld(true);
 
-            if (vrRenderTarget && postScene && postCamera) {
-                renderer.setRenderTarget(vrRenderTarget);
-                renderer.setScissorTest(true);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const halfW = w / 2;
 
-                // Левый глаз
-                renderer.setScissor(0, 0, halfW, rtH);
-                renderer.setViewport(0, 0, halfW, rtH);
-                renderer.render(scene, eyeCameraL);
+            // Шаг 1: рендер обоих глаз в текстуру vrRenderTarget
+            renderer.setRenderTarget(vrRenderTarget);
+            renderer.setScissorTest(false);
+            renderer.clear();
+            renderer.setScissorTest(true);
 
-                // Правый глаз
-                renderer.setScissor(halfW, 0, halfW, rtH);
-                renderer.setViewport(halfW, 0, halfW, rtH);
-                renderer.render(scene, eyeCameraR);
+            renderer.setScissor(0, 0, halfW, h);
+            renderer.setViewport(0, 0, halfW, h);
+            renderer.render(scene, eyeCameraL);
 
-                renderer.setScissorTest(false);
+            renderer.setScissor(halfW, 0, halfW, h);
+            renderer.setViewport(halfW, 0, halfW, h);
+            renderer.render(scene, eyeCameraR);
 
-                // Выводим на экран через Cardboard Barrel Distortion шейдер
-                renderer.setRenderTarget(null);
-                renderer.setViewport(0, 0, w, h);
-                renderer.render(postScene, postCamera);
-            } else {
-                renderer.setScissorTest(true);
-                renderer.setScissor(0, 0, w / 2, h);
-                renderer.setViewport(0, 0, w / 2, h);
-                renderer.render(scene, eyeCameraL);
+            renderer.setScissorTest(false);
 
-                renderer.setScissor(w / 2, 0, w / 2, h);
-                renderer.setViewport(w / 2, 0, w / 2, h);
-                renderer.render(scene, eyeCameraR);
-                renderer.setScissorTest(false);
-            }
+            // Шаг 2: вывод на экран через шейдер Google Cardboard v2
+            renderer.setRenderTarget(null);
+            renderer.setViewport(0, 0, w, h);
+            renderer.clear();
+            renderer.render(postScene, postCamera);
+        }
+
+        // ============================================================
+        // 7. СОБЫТИЯ МЫШИ, ТАЧА И КНОПОК
+        // ============================================================
+        function bindControls() {
+            const container = document.getElementById('canvas-container');
+
+            container.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+            });
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                const dx = e.clientX - dragStartX;
+                const dy = e.clientY - dragStartY;
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+                manualYaw -= dx * 0.005;
+                manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.005, -1.4, 1.4);
+            });
+            window.addEventListener('pointerup', () => { isDragging = false; });
+
+            elBtnGyro.addEventListener('click', toggleGyroscope);
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                spawnCubes();
+                setToast('Кубики сброшены');
+            });
+
+            // Панель калибровки линз
+            const panel = document.getElementById('calib-panel');
+            document.getElementById('btn-calib').addEventListener('click', () => panel.classList.toggle('hidden'));
+            document.getElementById('btn-calib-close').addEventListener('click', () => panel.classList.add('hidden'));
+
+            const sK1 = document.getElementById('slider-k1');
+            const vK1 = document.getElementById('val-k1');
+            sK1.addEventListener('input', () => {
+                const val = parseFloat(sK1.value);
+                vK1.textContent = val.toFixed(2);
+                if (postMaterial) postMaterial.uniforms.k1.value = val;
+            });
+
+            const sScale = document.getElementById('slider-scale');
+            const vScale = document.getElementById('val-scale');
+            sScale.addEventListener('input', () => {
+                const val = parseFloat(sScale.value);
+                vScale.textContent = val.toFixed(2);
+                if (postMaterial) postMaterial.uniforms.scale.value = val;
+            });
+
+            const sIpd = document.getElementById('slider-ipd');
+            const vIpd = document.getElementById('val-ipd');
+            sIpd.addEventListener('input', () => {
+                const val = parseFloat(sIpd.value);
+                vIpd.textContent = val.toFixed(3);
+                EYE_HALF_SEP = val;
+            });
+
+            window.addEventListener('resize', onWindowResize);
         }
 
         window.onload = function () {
-            if (initScene()) {
-                animate();
-            }
+            elScore = document.getElementById('score-val');
+            elHolding = document.getElementById('holding-status');
+            elDebug = document.getElementById('debug-gyro');
+            elToast = document.getElementById('toast');
+            elBtnGyro = document.getElementById('btn-gyro');
+            elRingL = document.getElementById('ring-left');
+            elRingR = document.getElementById('ring-right');
+            elDotL = document.getElementById('dot-left');
+            elDotR = document.getElementById('dot-right');
+
+            enterTelegramFullscreen();
+            initScene();
+            bindControls();
+            updateGyroUI();
+            requestAnimationFrame(animate);
         };
     </script>
 </body>
