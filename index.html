@@ -602,17 +602,33 @@
                 return;
             }
 
-            // 1. Сначала пробуем нативный Telegram WebApp DeviceOrientation
-            if (tg && tg.DeviceOrientation) {
+            if (debugGyro) {
+                debugGyro.classList.remove('hidden');
+                debugGyro.textContent = 'gyro: запрос доступа...';
+            }
+
+            // 1. Сначала пробуем нативный Telegram WebApp DeviceOrientation (с таймаутом на случай зависания коллбэка)
+            if (tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.start === 'function') {
+                let resolved = false;
+                const fallbackTimer = setTimeout(() => {
+                    if (!resolved) {
+                        resolved = true;
+                        requestBrowserGyro();
+                    }
+                }, 600);
+
                 try {
                     baseAlpha = null;
                     tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false }, (started) => {
+                        if (resolved) return;
+                        resolved = true;
+                        clearTimeout(fallbackTimer);
+
                         if (started) {
                             isGyroEnabled = true;
                             gyroSource = 'telegram';
                             updateGyroUI(true);
                             setToast('Гироскоп Telegram активен!');
-                            // Если через 1 сек Telegram шлёт нули — переключаемся на браузерный датчик
                             setTimeout(() => {
                                 if (gyroSource === 'telegram' && tg.DeviceOrientation.alpha === null) {
                                     stopGyroscope();
@@ -625,6 +641,8 @@
                     });
                     return;
                 } catch (e) {
+                    resolved = true;
+                    clearTimeout(fallbackTimer);
                     console.warn('TG DeviceOrientation fallback:', e);
                 }
             }
